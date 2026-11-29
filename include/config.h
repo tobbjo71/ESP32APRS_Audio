@@ -12,7 +12,7 @@
 #define CONFIG_H
 
 // SM0TGY fork firmware version (common reference). Bump for every build handed out.
-#define FORK_VERSION "2.36"
+#define FORK_VERSION "2.37"
 
 #include <Arduino.h>
 #include "sensor.h"
@@ -538,6 +538,12 @@ typedef struct Config_Struct
 	char msg_key[33];
 	uint8_t msg_retry;
 	uint16_t msg_interval;
+
+	// SM0TGY 2.37: NMEA output for chart plotters (OpenCPN), see src/nmea_out.cpp
+	bool nmea_out_en;
+	uint16_t nmea_out_port;
+	bool nmea_out_gps;
+	bool nmea_out_inet;
 
 } Configuration;
 

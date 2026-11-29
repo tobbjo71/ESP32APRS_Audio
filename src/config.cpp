@@ -378,6 +378,11 @@ bool saveConfiguration(const char *filename, const Configuration &config)
     doc["gnssTCPPort"] = config.gnss_tcp_port;
     doc["gnssTCPHost"] = config.gnss_tcp_host;
     doc["gnssAT"] = config.gnss_at_command;
+    // SM0TGY 2.37: NMEA output for chart plotters
+    doc["nmeaOutEn"] = config.nmea_out_en;
+    doc["nmeaOutPort"] = config.nmea_out_port;
+    doc["nmeaOutGps"] = config.nmea_out_gps;
+    doc["nmeaOutInet"] = config.nmea_out_inet;
 
     // MOD RF group
     doc["rfTx"] = config.rf_tx_gpio;
@@ -905,6 +910,11 @@ bool loadConfiguration(const char *filename, Configuration &config)
         config.gnss_tcp_port = doc["gnssTCPPort"];
         strlcpy(config.gnss_tcp_host, doc["gnssTCPHost"] | "", sizeof(config.gnss_tcp_host));
         strlcpy(config.gnss_at_command, doc["gnssAT"] | "", sizeof(config.gnss_at_command));
+        // SM0TGY 2.37: NMEA output for chart plotters (missing keys in older files give the defaults)
+        config.nmea_out_en = doc["nmeaOutEn"] | false;
+        config.nmea_out_port = doc["nmeaOutPort"] | 10110;
+        config.nmea_out_gps = doc["nmeaOutGps"] | true;
+        config.nmea_out_inet = doc["nmeaOutInet"] | false;
 
         // MOD RF group
         config.rf_tx_gpio = doc["rfTx"];

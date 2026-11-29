@@ -3757,6 +3757,29 @@ void handle_mod(AsyncWebServerRequest *request)
 		config.gnss_enable = En;
 		saveConfig(request);
 	}
+	else if (request->hasArg("commitNMEAOUT")) // SM0TGY 2.37: NMEA output for chart plotters
+	{
+		bool en = false, gps = false, inet = false;
+		for (uint8_t i = 0; i < request->args(); i++)
+		{
+			if (request->argName(i) == "Enable" && request->arg(i) == "OK")
+				en = true;
+			if (request->argName(i) == "OwnGps" && request->arg(i) == "OK")
+				gps = true;
+			if (request->argName(i) == "Inet" && request->arg(i) == "OK")
+				inet = true;
+			if (request->argName(i) == "Port" && isValidNumber(request->arg(i)))
+			{
+				long p = request->arg(i).toInt();
+				if (p >= 1024 && p <= 65535)
+					config.nmea_out_port = (uint16_t)p;
+			}
+		}
+		config.nmea_out_en = en;
+		config.nmea_out_gps = gps;
+		config.nmea_out_inet = inet;
+		saveConfig(request);
+	}
 	else if (request->hasArg("commitUART0"))
 	{
 		bool En = false;
@@ -5391,6 +5414,29 @@ void handle_mod(AsyncWebServerRequest *request)
 		strcat(html, "</td></tr></table>\n");
 
 		strcat(html, "</form><br />\n");
+
+		/**************SM0TGY 2.37: NMEA output for chart plotters (OpenCPN)******************/
+		{
+			extern uint8_t nmeaOutClients();
+			extern uint32_t nmeaOutWplCount();
+			char row[420];
+			strcat(html, "<form accept-charset=\"UTF-8\" action=\"#\" class=\"form-horizontal\" id=\"fromNMEAOUT\" method=\"post\">\n<table>\n");
+			strcat(html, "<th colspan=\"2\"><span><b>NMEA output to chart plotter (OpenCPN)</b></span></th>\n");
+			snprintf(row, sizeof(row), "<tr><td align=\"right\"><b>Enable</b></td><td style=\"text-align: left;\"><label class=\"switch\"><input type=\"checkbox\" name=\"Enable\" value=\"OK\" %s><span class=\"slider round\"></span></label></td></tr>\n", config.nmea_out_en ? "checked" : "");
+			strcat(html, row);
+			snprintf(row, sizeof(row), "<tr><td align=\"right\"><b>TCP port:</b></td><td style=\"text-align: left;\"><input min=\"1024\" max=\"65535\" name=\"Port\" type=\"number\" value=\"%u\" /></td></tr>\n", (unsigned)config.nmea_out_port);
+			strcat(html, row);
+			snprintf(row, sizeof(row), "<tr><td align=\"right\"><b>Own GPS position</b></td><td style=\"text-align: left;\"><label class=\"switch\"><input type=\"checkbox\" name=\"OwnGps\" value=\"OK\" %s><span class=\"slider round\"></span></label></td></tr>\n", config.nmea_out_gps ? "checked" : "");
+			strcat(html, row);
+			snprintf(row, sizeof(row), "<tr><td align=\"right\"><b>Stations from APRS-IS</b></td><td style=\"text-align: left;\"><label class=\"switch\"><input type=\"checkbox\" name=\"Inet\" value=\"OK\" %s><span class=\"slider round\"></span></label> <span class=\"muted\">off = only stations heard on radio (direct or via digipeater)</span></td></tr>\n", config.nmea_out_inet ? "checked" : "");
+			strcat(html, row);
+			String ip = WiFi.isConnected() ? WiFi.localIP().toString() : String("192.168.4.1");
+			snprintf(row, sizeof(row), "<tr><td align=\"right\"><b>Status</b></td><td style=\"text-align: left;\">%u plotter(s) connected, %lu station reports sent</td></tr>\n", (unsigned)nmeaOutClients(), (unsigned long)nmeaOutWplCount());
+			strcat(html, row);
+			snprintf(row, sizeof(row), "<tr><td colspan=\"2\" style=\"text-align: left;\"><span class=\"muted\">OpenCPN: Options &rarr; Connections &rarr; Add: Network, TCP, address %s, port %u. Options &rarr; Ships &rarr; AIS Targets: tick &ldquo;Use WPL position messages&rdquo; and choose &ldquo;APRS position report&rdquo;. Stations heard in the last hour are sent again every 5 min; OpenCPN removes targets not updated in 10 min (its default).</span></td></tr>\n", ip.c_str(), (unsigned)config.nmea_out_port);
+			strcat(html, row);
+			strcat(html, "<tr><td colspan=\"2\" align=\"right\">\n<input class=\"button\" id=\"submitNMEAOUT\" name=\"commitNMEAOUT\" type=\"submit\" value=\"Apply\" maxlength=\"80\"/>\n<input type=\"hidden\" name=\"commitNMEAOUT\"/>\n</td></tr></table>\n</form><br />\n");
+		}
 
 		strcat(html, "</td><td width=\"23%\" style=\"border:unset;\">\n");
 

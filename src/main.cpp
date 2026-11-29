@@ -987,6 +987,10 @@ String deg2lon(double deg)
 volatile uint32_t clkSetCount = 0, clkSetLastUp = 0;
 volatile int32_t clkSetLastDelta = 0, clkSetMaxDelta = 0;
 volatile uint8_t clkSetLastSrc = 0;
+// SM0TGY 2.37: NMEA output for chart plotters (src/nmea_out.cpp)
+void nmeaOutBegin();
+void nmeaOutGps(const char *line, size_t len);
+
 void forkClockNoteDelta(int32_t d, uint8_t src)
 {
     clkSetCount++;
@@ -2089,6 +2093,11 @@ config.oled_enable = true;
     config.gnss_tcp_port = 8080;
     sprintf(config.gnss_tcp_host, "192.168.0.1");
     memset(config.gnss_at_command, 0, sizeof(config.gnss_at_command));
+    // SM0TGY 2.37: NMEA output for chart plotters (OpenCPN)
+    config.nmea_out_en = false;
+    config.nmea_out_port = 10110;
+    config.nmea_out_gps = true;
+    config.nmea_out_inet = false;
 
     config.sensor[0].enable = false;
     config.sensor[0].port = 0;
@@ -4436,6 +4445,7 @@ void setup()
             0);                /* Core where the task should run */
     }
 
+    nmeaOutBegin(); // SM0TGY 2.37: NMEA output for chart plotters (own task)
     Serial.println("SM0TGY: setup done"); // 2.17
 
     upTimeStamp = millis() / 1000;
@@ -6646,6 +6656,7 @@ void taskGPS(void *pvParameters)
                                     // nmea[nmea_idx] = 0;
                                     if (nmea_idx > 10)
                                     {
+                                        nmeaOutGps(nmea, nmea_idx); // SM0TGY 2.37: chart plotter output
                                         // if (webServiceBegin == false)
                                         if (ws_gnss.enabled() && !ws_gnss.getClients().isEmpty())
                                         {
@@ -6705,6 +6716,7 @@ void taskGPS(void *pvParameters)
                                         // nmea[nmea_idx] = 0;
                                         if (nmea_idx > 10)
                                         {
+                                            nmeaOutGps(nmea, nmea_idx); // SM0TGY 2.37: chart plotter output
                                             // if (webServiceBegin == false)
                                             if (ws_gnss.enabled() && !ws_gnss.getClients().isEmpty())
                                             {
