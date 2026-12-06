@@ -1082,6 +1082,26 @@ time_t getGpsTime()
     return 0;
 }
 
+// SM0TGY 2.40: GPS time (UTC, incl. its age) minus the system clock, for the diagnostic log.
+// Returns false when the GPS has no valid date and time. hhmmss gets the parsed time as text.
+bool forkGpsClockDiff(long *diff, uint32_t *age, char *hhmmss, size_t cap)
+{
+    if (!gps.time.isValid() || !gps.date.isValid() || gps.date.year() < 2020)
+        return false;
+    tmElements_t ti;
+    ti.Year = gps.date.year() - 1970;
+    ti.Month = gps.date.month();
+    ti.Day = gps.date.day();
+    ti.Hour = gps.time.hour();
+    ti.Minute = gps.time.minute();
+    ti.Second = gps.time.second();
+    *age = gps.time.age();
+    time_t g = makeTime(ti) + (*age < 60000 ? (*age + 500) / 1000 : 0);
+    *diff = (long)(g - time(NULL));
+    snprintf(hhmmss, cap, "%04d-%02d-%02d %02d:%02d:%02d", gps.date.year(), gps.date.month(), gps.date.day(), gps.time.hour(), gps.time.minute(), gps.time.second());
+    return true;
+}
+
 String getValue(String data, char separator, int index)
 {
     int found = 0;

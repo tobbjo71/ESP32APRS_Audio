@@ -959,6 +959,18 @@ size_t forkDiagJson(char *b, size_t cap, const char *evt)
 					 (unsigned long)clkSetCount, (unsigned)clkSetLastSrc, (long)clkSetLastDelta);
 	if (n < 0 || (size_t)n >= cap)
 		return 0;
+	{ // SM0TGY 2.40: GPS time minus system clock (s), age of the parsed time (ms), satellites
+		extern bool forkGpsClockDiff(long *diff, uint32_t *age, char *hhmmss, size_t cap);
+		extern TinyGPSPlus gps;
+		long d;
+		uint32_t a;
+		char g[24];
+		if (forkGpsClockDiff(&d, &a, g, sizeof(g)))
+			n += snprintf(b + n, cap - n, ",\"gps\":{\"dt\":%ld,\"age\":%lu,\"time\":\"%s\",\"sat\":%lu,\"fix\":%d}", d, (unsigned long)a, g,
+						  (unsigned long)gps.satellites.value(), gps.location.isValid() ? 1 : 0);
+		else
+			n += snprintf(b + n, cap - n, ",\"gps\":null");
+	}
 	// minimum free stack of every task
 	UBaseType_t nt = uxTaskGetNumberOfTasks();
 	TaskStatus_t *ts = (TaskStatus_t *)malloc((nt + 4) * sizeof(TaskStatus_t));
