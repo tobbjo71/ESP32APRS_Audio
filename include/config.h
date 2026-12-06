@@ -12,7 +12,7 @@
 #define CONFIG_H
 
 // SM0TGY fork firmware version (common reference). Bump for every build handed out.
-#define FORK_VERSION "2.37"
+#define FORK_VERSION "2.38"
 
 #include <Arduino.h>
 #include "sensor.h"
@@ -544,6 +544,12 @@ typedef struct Config_Struct
 	uint16_t nmea_out_port;
 	bool nmea_out_gps;
 	bool nmea_out_inet;
+
+	// SM0TGY 2.38: diagnostic log upload to a private GitHub repository (src/forklog.cpp)
+	bool log_up_en;
+	uint16_t log_up_min;
+	char log_repo[64];
+	char log_token[128];
 
 } Configuration;
 

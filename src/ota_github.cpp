@@ -33,6 +33,7 @@
 #include "mbedtls/md.h"
 #include "mbedtls/ssl.h"
 #include "mbedtls/platform.h"
+#include "mbedtls/base64.h"
 #include "esp_heap_caps.h"
 
 // mbedTLS in the Arduino libraries allocates only internal RAM (CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC).
@@ -423,6 +424,85 @@ void otaGithubRoutes(AsyncWebServer &srv)
 		}
 		otaStatus(r);
 	});
+}
+
+// SM0TGY 2.38: upload one file to a GitHub repository (diagnostic log, src/forklog.cpp).
+// PUT /repos/<repo>/contents/<path> on api.github.com with a fine-grained token (Contents: write),
+// same certificate check and PSRAM allocation as the update. Must run in a task with ~10 kB stack.
+// Returns the HTTP status (201 = created) or a negative value; err gets a short reason.
+#define FORK_API_HOST "api.github.com"
+int forkGithubPutFile(const char *repo, const char *token, const char *path, const uint8_t *data, size_t len, char *err, size_t errCap)
+{
+	err[0] = 0;
+	if (otaTask != NULL || otaState == OTA_DOWNLOADING || otaState == OTA_DONE)
+	{
+		strlcpy(err, "firmware update running", errCap);
+		return -20;
+	}
+	if (time(NULL) < 1700000000)
+	{
+		strlcpy(err, "clock not set", errCap);
+		return -11;
+	}
+	IPAddress ip;
+	if (!WiFi.hostByName(FORK_API_HOST, ip))
+	{
+		strlcpy(err, "DNS lookup of " FORK_API_HOST " failed", errCap);
+		return -10;
+	}
+	size_t b64Len = 0;
+	mbedtls_base64_encode(NULL, 0, &b64Len, data, len);
+	char *body = (char *)heap_caps_malloc(b64Len + 160, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+	if (!body)
+	{
+		strlcpy(err, "no memory for body", errCap);
+		return -21;
+	}
+	int bl = snprintf(body, 160, "{\"message\":\"log %s\",\"content\":\"", path);
+	size_t olen = 0;
+	mbedtls_base64_encode((unsigned char *)body + bl, b64Len, &olen, data, len);
+	bl += olen;
+	bl += snprintf(body + bl, 8, "\"}");
+	otaMemPsram(true);
+	OtaClient *cli = new OtaClient();
+	cli->useOtaRoots();
+	otaVrfy[0] = 0;
+	int code = -12;
+	if (!cli->connect(ip, 443, FORK_API_HOST, NULL, NULL, NULL))
+	{
+		char e[64] = "";
+		int c = cli->lastError(e, sizeof(e));
+		snprintf(err, errCap, "TLS failed: %s (%d)%s%s", e, c, otaVrfy[0] ? ": " : "", otaVrfy);
+	}
+	else
+	{
+		cli->printf("PUT /repos/%s/contents/%s HTTP/1.1\r\nHost: " FORK_API_HOST "\r\nUser-Agent: SM0TGY-APRSTracker/" FORK_VERSION
+					"\r\nAuthorization: Bearer %s\r\nAccept: application/vnd.github+json\r\nX-GitHub-Api-Version: 2022-11-28\r\n"
+					"Content-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n",
+					repo, path, token, bl);
+		for (int off = 0; off < bl;)
+		{
+			int w = cli->write((const uint8_t *)body + off, (bl - off) > 1024 ? 1024 : (bl - off));
+			if (w <= 0)
+				break;
+			off += w;
+		}
+		cli->setTimeout(20000);
+		String line = cli->readStringUntil('\n');
+		code = line.startsWith("HTTP/1.") ? line.substring(9, 12).toInt() : -2;
+		if (code != 201 && code != 200)
+		{
+			// keep the start of GitHub's answer ("message") as the reason
+			String rest = cli->readString();
+			int m = rest.indexOf("\"message\"");
+			snprintf(err, errCap, "GitHub answered %d %s", code, m >= 0 ? rest.substring(m, m + 120).c_str() : "");
+		}
+	}
+	cli->stop();
+	delete cli;
+	otaMemPsram(false);
+	heap_caps_free(body);
+	return code;
 }
 
 // Card shown at the top of the About page.

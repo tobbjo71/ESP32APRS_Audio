@@ -383,6 +383,11 @@ bool saveConfiguration(const char *filename, const Configuration &config)
     doc["nmeaOutPort"] = config.nmea_out_port;
     doc["nmeaOutGps"] = config.nmea_out_gps;
     doc["nmeaOutInet"] = config.nmea_out_inet;
+    // SM0TGY 2.38: diagnostic log upload
+    doc["logUpEn"] = config.log_up_en;
+    doc["logUpMin"] = config.log_up_min;
+    doc["logRepo"] = config.log_repo;
+    doc["logToken"] = config.log_token;
 
     // MOD RF group
     doc["rfTx"] = config.rf_tx_gpio;
@@ -915,6 +920,11 @@ bool loadConfiguration(const char *filename, Configuration &config)
         config.nmea_out_port = doc["nmeaOutPort"] | 10110;
         config.nmea_out_gps = doc["nmeaOutGps"] | true;
         config.nmea_out_inet = doc["nmeaOutInet"] | false;
+        // SM0TGY 2.38: diagnostic log upload
+        config.log_up_en = doc["logUpEn"] | false;
+        config.log_up_min = doc["logUpMin"] | 60;
+        strlcpy(config.log_repo, doc["logRepo"] | "tobbjo71/aprs-tracker-logs", sizeof(config.log_repo));
+        strlcpy(config.log_token, doc["logToken"] | "", sizeof(config.log_token));
 
         // MOD RF group
         config.rf_tx_gpio = doc["rfTx"];

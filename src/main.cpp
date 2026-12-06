@@ -989,6 +989,7 @@ volatile int32_t clkSetLastDelta = 0, clkSetMaxDelta = 0;
 volatile uint8_t clkSetLastSrc = 0;
 // SM0TGY 2.37: NMEA output for chart plotters (src/nmea_out.cpp)
 void nmeaOutBegin();
+void forkLogBegin();
 void nmeaOutGps(const char *line, size_t len);
 
 void forkClockNoteDelta(int32_t d, uint8_t src)
@@ -2098,6 +2099,11 @@ config.oled_enable = true;
     config.nmea_out_port = 10110;
     config.nmea_out_gps = true;
     config.nmea_out_inet = false;
+    // SM0TGY 2.38: diagnostic log upload (token entered on the Hardware page, never in firmware)
+    config.log_up_en = false;
+    config.log_up_min = 60;
+    strlcpy(config.log_repo, "tobbjo71/aprs-tracker-logs", sizeof(config.log_repo));
+    config.log_token[0] = 0;
 
     config.sensor[0].enable = false;
     config.sensor[0].port = 0;
@@ -4446,6 +4452,7 @@ void setup()
     }
 
     nmeaOutBegin(); // SM0TGY 2.37: NMEA output for chart plotters (own task)
+    forkLogBegin(); // SM0TGY 2.38: diagnostic log (own task)
     Serial.println("SM0TGY: setup done"); // 2.17
 
     upTimeStamp = millis() / 1000;

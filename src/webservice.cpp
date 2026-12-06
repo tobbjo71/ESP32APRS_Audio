@@ -934,6 +934,63 @@ static void diagTaskRow(char *html, size_t cap, const char *name, TaskHandle_t h
 	strlcat(html, row, cap);
 }
 
+// SM0TGY 2.38: the /diag values as one JSON line for the diagnostic log (src/forklog.cpp).
+// evt: "boot", "snap" or "crash"; extra crash details are added when a core dump of this build exists.
+size_t forkDiagJson(char *b, size_t cap, const char *evt)
+{
+	extern volatile uint32_t clkSetCount;
+	extern volatile int32_t clkSetLastDelta;
+	extern volatile uint8_t clkSetLastSrc;
+	extern volatile uint32_t ax25DiagOk, ax25DiagBad;
+	time_t nowT = time(NULL);
+	struct tm u;
+	gmtime_r(&nowT, &u);
+	int n = snprintf(b, cap,
+					 "{\"t\":\"%04d-%02d-%02dT%02d:%02d:%02dZ\",\"evt\":\"%s\",\"ver\":\"" FORK_VERSION "\",\"up\":%lu,\"reset\":\"%s\",\"crashrow\":%u,"
+					 "\"heap\":%u,\"heapmin\":%u,\"blk\":%u,\"psram\":%u,\"lowup\":%lu,\"lowctx\":\"%s\",\"stalled\":%lu,"
+					 "\"wifi\":{\"sta\":%d,\"rssi\":%d,\"ap\":%d},\"bt\":%d,\"rx\":%lu,\"tx\":%lu,\"crcok\":%lu,\"crcbad\":%lu,"
+					 "\"clk\":{\"n\":%lu,\"src\":%u,\"d\":%ld}",
+					 u.tm_year + 1900, u.tm_mon + 1, u.tm_mday, u.tm_hour, u.tm_min, u.tm_sec, evt, (unsigned long)(millis() / 1000),
+					 diagLastWasLowHeap ? "low heap guard" : diagResetName(diagResetReason), (unsigned)diagCrashCount,
+					 (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap(), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+					 (unsigned)ESP.getFreePsram(), diagLowHeapUp, diagLowHeapCtx, (unsigned long)diagStalledDropped,
+					 WiFi.isConnected() ? 1 : 0, WiFi.isConnected() ? (int)WiFi.RSSI() : 0, (int)WiFi.softAPgetStationNum(), diagBtStatus,
+					 (unsigned long)status.rxCount, (unsigned long)status.txCount, (unsigned long)ax25DiagOk, (unsigned long)ax25DiagBad,
+					 (unsigned long)clkSetCount, (unsigned)clkSetLastSrc, (long)clkSetLastDelta);
+	if (n < 0 || (size_t)n >= cap)
+		return 0;
+	// minimum free stack of every task
+	UBaseType_t nt = uxTaskGetNumberOfTasks();
+	TaskStatus_t *ts = (TaskStatus_t *)malloc((nt + 4) * sizeof(TaskStatus_t));
+	if (ts)
+	{
+		nt = uxTaskGetSystemState(ts, nt + 4, NULL);
+		n += snprintf(b + n, cap - n, ",\"stk\":{");
+		for (UBaseType_t i = 0; i < nt && (size_t)n < cap - 40; i++)
+			n += snprintf(b + n, cap - n, "%s\"%s\":%u", i ? "," : "", ts[i].pcTaskName, (unsigned)ts[i].usStackHighWaterMark);
+		n += snprintf(b + n, cap - n, "}");
+		free(ts);
+	}
+	// stored core dump (crash): task, PC, cause, address, backtrace and whether it is this build
+	static esp_core_dump_summary_t cd;
+	if ((size_t)n < cap - 300 && esp_core_dump_image_check() == ESP_OK && esp_core_dump_get_summary(&cd) == ESP_OK)
+	{
+		char runSha[9] = {0};
+		esp_app_get_elf_sha256(runSha, sizeof(runSha));
+		bool same = strncmp(runSha, (const char *)cd.app_elf_sha256, 8) == 0;
+		n += snprintf(b + n, cap - n, ",\"core\":{\"task\":\"%s\",\"pc\":\"0x%08lx\",\"cause\":%lu,\"addr\":\"0x%08lx\",\"app\":\"%.8s\",\"this\":%s,\"bt\":\"",
+					  cd.exc_task, (unsigned long)cd.exc_pc, (unsigned long)cd.ex_info.exc_cause, (unsigned long)cd.ex_info.exc_vaddr,
+					  (const char *)cd.app_elf_sha256, same ? "true" : "false");
+		for (uint32_t i = 0; i < cd.exc_bt_info.depth && i < 16 && (size_t)n < cap - 20; i++)
+			n += snprintf(b + n, cap - n, "%s0x%08lx", i ? " " : "", (unsigned long)cd.exc_bt_info.bt[i]);
+		n += snprintf(b + n, cap - n, "\"}");
+	}
+	if ((size_t)n >= cap - 3)
+		return 0;
+	n += snprintf(b + n, cap - n, "}\n");
+	return (size_t)n;
+}
+
 void handle_diag(AsyncWebServerRequest *request)
 {
 	if (!request->authenticate(config.http_username, config.http_password))
@@ -948,7 +1005,7 @@ void handle_diag(AsyncWebServerRequest *request)
 	char row[256];
 	strcpy(html, "<html><head><meta name=\"viewport\" content=\"width=device-width\"></head><body style=\"font-family:sans-serif\">\n");
 	strlcat(html, "<p><a href=\"/#system\" style=\"display:inline-block;padding:10px 16px;background:#4C5A2E;color:#F7F3E8;border-radius:8px;text-decoration:none;font-weight:700\">&lsaquo; System and status</a></p>\n", cap); // SM0TGY: way back
-	strlcat(html, "<h3>SM0TGY v" FORK_VERSION " &ndash; diagnostics</h3>\n<table border=\"1\" cellpadding=\"3\">\n", cap);
+	strlcat(html, "<h3>SM0TGY v" FORK_VERSION " &ndash; diagnostics</h3>\n<p><a href=\"/diaglog\">Download the diagnostic log</a> (values every 10 min, restarts, crashes)</p>\n<table border=\"1\" cellpadding=\"3\">\n", cap);
 	snprintf(row, sizeof(row), "<tr><td>Uptime</td><td>%lu s</td></tr>\n", (unsigned long)(millis() / 1000));
 	strlcat(html, row, cap);
 	snprintf(row, sizeof(row), "<tr><td>Last reset</td><td>%s</td></tr>\n<tr><td>Crash resets in a row</td><td>%u</td></tr>\n", diagLastWasLowHeap ? "Software restart (LOW HEAP guard)" : diagResetName(diagResetReason), (unsigned)diagCrashCount);
@@ -3780,6 +3837,47 @@ void handle_mod(AsyncWebServerRequest *request)
 		config.nmea_out_inet = inet;
 		saveConfig(request);
 	}
+	else if (request->hasArg("commitLOGUP")) // SM0TGY 2.38: diagnostic log upload
+	{
+		bool en = false, clr = false;
+		for (uint8_t i = 0; i < request->args(); i++)
+		{
+			if (request->argName(i) == "Enable" && request->arg(i) == "OK")
+				en = true;
+			if (request->argName(i) == "Clear" && request->arg(i) == "OK")
+				clr = true;
+			if (request->argName(i) == "Repo")
+			{
+				String v = request->arg(i);
+				v.trim();
+				if (v.length() > 2 && v.indexOf('/') > 0)
+					strlcpy(config.log_repo, v.c_str(), sizeof(config.log_repo));
+			}
+			if (request->argName(i) == "Token")
+			{
+				String v = request->arg(i);
+				v.trim();
+				if (v.length() > 10) // empty field = keep the stored token (it is never sent back to the page)
+					strlcpy(config.log_token, v.c_str(), sizeof(config.log_token));
+			}
+			if (request->argName(i) == "Every" && isValidNumber(request->arg(i)))
+			{
+				long m = request->arg(i).toInt();
+				if (m >= 10 && m <= 1440)
+					config.log_up_min = (uint16_t)m;
+			}
+		}
+		if (clr)
+			config.log_token[0] = 0;
+		config.log_up_en = en;
+		saveConfig(request);
+	}
+	else if (request->hasArg("commitLOGNOW")) // SM0TGY 2.38: upload the diagnostic log now
+	{
+		extern void forkLogUploadNow();
+		forkLogUploadNow();
+		request->send(200, "text/html", "Upload started - reload the page in a minute to see the result");
+	}
 	else if (request->hasArg("commitUART0"))
 	{
 		bool En = false;
@@ -5436,6 +5534,28 @@ void handle_mod(AsyncWebServerRequest *request)
 			snprintf(row, sizeof(row), "<tr><td colspan=\"2\" style=\"text-align: left;\"><span class=\"muted\">OpenCPN: Options &rarr; Connections &rarr; Add: Network, TCP, address %s, port %u. Options &rarr; Ships &rarr; AIS Targets: tick &ldquo;Use WPL position messages&rdquo; and choose &ldquo;APRS position report&rdquo;. Stations heard in the last hour are sent again every 5 min; OpenCPN removes targets not updated in 10 min (its default).</span></td></tr>\n", ip.c_str(), (unsigned)config.nmea_out_port);
 			strcat(html, row);
 			strcat(html, "<tr><td colspan=\"2\" align=\"right\">\n<input class=\"button\" id=\"submitNMEAOUT\" name=\"commitNMEAOUT\" type=\"submit\" value=\"Apply\" maxlength=\"80\"/>\n<input type=\"hidden\" name=\"commitNMEAOUT\"/>\n</td></tr></table>\n</form><br />\n");
+		}
+
+		/**************SM0TGY 2.38: diagnostic log (flash) and upload to a private GitHub repository******************/
+		{
+			extern const char *forkLogStatus();
+			extern size_t forkLogPending();
+			char row[460];
+			strcat(html, "<form accept-charset=\"UTF-8\" action=\"#\" class=\"form-horizontal\" id=\"fromLOGUP\" method=\"post\">\n<table>\n");
+			strcat(html, "<th colspan=\"2\"><span><b>Diagnostic log</b></span></th>\n");
+			strcat(html, "<tr><td colspan=\"2\" style=\"text-align: left;\"><span class=\"muted\">The /diag values are saved in the tracker every 10 min, at start-up and after a crash (about two weeks are kept): <a href=\"/diaglog\">download</a> &middot; <a href=\"/diaglog?old=1\">previous file</a>. Optionally they are uploaded to a <b>private</b> GitHub repository with a fine-grained token that may only write that repository (Contents: Read and write). The token is kept in the settings, never in the firmware, and is not shown again.</span></td></tr>\n");
+			snprintf(row, sizeof(row), "<tr><td align=\"right\"><b>Upload to GitHub</b></td><td style=\"text-align: left;\"><label class=\"switch\"><input type=\"checkbox\" name=\"Enable\" value=\"OK\" %s><span class=\"slider round\"></span></label></td></tr>\n", config.log_up_en ? "checked" : "");
+			strcat(html, row);
+			snprintf(row, sizeof(row), "<tr><td align=\"right\"><b>Repository:</b></td><td style=\"text-align: left;\"><input name=\"Repo\" type=\"text\" value=\"%s\" maxlength=\"63\" /></td></tr>\n", config.log_repo);
+			strcat(html, row);
+			snprintf(row, sizeof(row), "<tr><td align=\"right\"><b>Token:</b></td><td style=\"text-align: left;\"><input name=\"Token\" type=\"password\" autocomplete=\"off\" placeholder=\"%s\" maxlength=\"127\" /> <label><input type=\"checkbox\" name=\"Clear\" value=\"OK\"> remove</label></td></tr>\n", config.log_token[0] ? "stored - leave empty to keep" : "github_pat_...");
+			strcat(html, row);
+			snprintf(row, sizeof(row), "<tr><td align=\"right\"><b>Upload every:</b></td><td style=\"text-align: left;\"><input min=\"10\" max=\"1440\" name=\"Every\" type=\"number\" value=\"%u\" /> min (and 1 min after a crash restart)</td></tr>\n", (unsigned)config.log_up_min);
+			strcat(html, row);
+			snprintf(row, sizeof(row), "<tr><td align=\"right\"><b>Status</b></td><td style=\"text-align: left;\">%s; %u bytes waiting</td></tr>\n", forkLogStatus(), (unsigned)forkLogPending());
+			strcat(html, row);
+			strcat(html, "<tr><td colspan=\"2\" align=\"right\">\n<input class=\"button\" id=\"submitLOGUP\" name=\"commitLOGUP\" type=\"submit\" value=\"Apply\" maxlength=\"80\"/>\n<input type=\"hidden\" name=\"commitLOGUP\"/>\n</td></tr></table>\n</form>\n");
+			strcat(html, "<form accept-charset=\"UTF-8\" action=\"#\" class=\"form-horizontal\" id=\"fromLOGNOW\" method=\"post\"><input type=\"hidden\" name=\"commitLOGNOW\"/><input class=\"button\" type=\"submit\" value=\"Upload now\"/></form><br />\n");
 		}
 
 		strcat(html, "</td><td width=\"23%\" style=\"border:unset;\">\n");
@@ -12781,6 +12901,10 @@ void webService()
 	uiForkRoutes(async_server); // SM0TGY: /status.json, /heard.json, /heard, /radar, /pkt, /more
 #ifdef FORK_OTA_GITHUB
 	otaGithubRoutes(async_server); // SM0TGY: update from the fork on GitHub
+	{
+		extern void forkLogRoutes(AsyncWebServer & srv);
+		forkLogRoutes(async_server); // SM0TGY 2.38: /diaglog
+	}
 #endif
 	// SM0TGY 2.8: /symbol removed - old upstream page that no menu reaches
 	// async_server.on("/symbol2", HTTP_GET | HTTP_POST, [](AsyncWebServerRequest *request)
