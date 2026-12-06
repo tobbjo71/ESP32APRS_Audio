@@ -58,6 +58,7 @@ document.getElementById('hCall').textContent=s.call;document.getElementById('hSu
 var c=s.gps.fix?chip('GPS '+s.gps.sat+' sat'):chip('GPS no fix','w');
 c+=s.bt==2?chip('BT app connected'):(s.bt==1?chip('BT waiting','off'):'');
 c+=s.ltx<0?chip('No TX yet','off'):chip('TX '+ago(s.ltx)+' ago');
+if(s.defpw)c+='<a href="#" onclick="'+(s.defpw&2?"setting('/system','System and status')":"setting('/wireless','Wi-Fi and Bluetooth')")+';return false" style="text-decoration:none">'+chip('Change default '+(s.defpw==3?'passwords':(s.defpw&2?'web password':'Wi-Fi password')),'w')+'</a>';
 document.getElementById('chips').innerHTML=c;if(window.onStatus){try{window.onStatus(s)}catch(e){}}
 }).catch(function(){document.getElementById('chips').innerHTML=chip('No contact','w')})}
 var SYMH={1:[34,68,74,123,124,125,126],2:[34,37,49,50,51,52,53,54,55,56,61,77,89,90,92,93,108,113,120,124,125,126]};
@@ -76,7 +77,7 @@ function symSet(sel,c,t){symClose();if(sel===null)setValue(c,t);else setValue(se
 if(window.EventSource){var es=new EventSource('/eventMsg');es.addEventListener('chatMsg',function(e){var m=document.getElementById('chatMsg');if(m)m.innerHTML=e.data},false)}
 $(document).on('submit','#contentmain form',function(e){if(!e.isDefaultPrevented()){e.preventDefault();alert('This page could not save: its script did not start. Please report the page name.')}});
 $.ajaxPrefilter(function(o){if(o.url!='/update'&&!o.timeout)o.timeout=20000});$(document).ajaxComplete(function(){$('#contentmain button:disabled,#contentmain input[type=submit]:disabled').prop('disabled',false)});
-st();setInterval(st,5000);var DL={'#system':['/system','System and status'],'#radiotest':['/tnc2','Radio setup']}[location.hash];if(DL){history.replaceState(null,'','/');setting(DL[0],DL[1])}else go('heard');
+st();setInterval(st,5000);var DL={'#system':['/system','System and status'],'#radiotest':['/tnc2','Radio setup'],'#wireless':['/wireless','Wi-Fi and Bluetooth']}[location.hash];if(DL){history.replaceState(null,'','/');setting(DL[0],DL[1])}else go('heard');
 </script>
 </body></html>
 )HTML";
@@ -260,13 +261,15 @@ static void handle_status_json(AsyncWebServerRequest *request)
 			 "\"gps\":{\"fix\":%d,\"sat\":%lu,\"hdop\":%.1f},\"bt\":%d,"
 			 "\"wifi\":{\"cl\":%d,\"sta\":%d,\"ssid\":\"%s\",\"ip\":\"%s\"},"
 			 "\"heap\":%lu,\"hmin\":%lu,\"ps\":%lu,\"ltx\":%ld,\"rx\":%lu,\"tx\":%lu,"
-			 "\"trk\":%d,\"sb\":%d,\"digi\":%d,\"igate\":%d}",
+			 "\"trk\":%d,\"sb\":%d,\"digi\":%d,\"igate\":%d,\"defpw\":%d}",
 			 call, host, FORK_VERSION, tm, (unsigned long)(millis() / 1000 - upTimeStamp),
 			 fix ? 1 : 0, (unsigned long)gps.satellites.value(), gps.hdop.isValid() ? gps.hdop.hdop() : 0.0, btClientState(),
 			 (int)WiFi.softAPgetStationNum(), WiFi.isConnected() ? 1 : 0, ssid, WiFi.isConnected() ? WiFi.localIP().toString().c_str() : "",
 			 (unsigned long)ESP.getFreeHeap(), (unsigned long)ESP.getMinFreeHeap(), (unsigned long)ESP.getFreePsram(), ltx,
 			 (unsigned long)status.rxCount, (unsigned long)status.txCount,
-			 config.trk_en ? 1 : 0, config.trk_smartbeacon ? 1 : 0, config.digi_en ? 1 : 0, config.igate_en ? 1 : 0);
+			 config.trk_en ? 1 : 0, config.trk_smartbeacon ? 1 : 0, config.digi_en ? 1 : 0, config.igate_en ? 1 : 0,
+			 // SM0TGY 2.39: the firmware is public, so its built-in default passwords are public too
+			 (strcmp(config.wifi_ap_pass, DEFAULT_AP_PASS) == 0 ? 1 : 0) | (strcmp(config.http_password, DEFAULT_HTTP_PASS) == 0 ? 2 : 0));
 	AsyncWebServerResponse *r = request->beginResponse(200, "application/json", js);
 	r->addHeader("Cache-Control", "no-cache");
 	request->send(r);
