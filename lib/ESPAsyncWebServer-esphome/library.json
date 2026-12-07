@@ -23,8 +23,9 @@
       "platforms": "espressif8266"
     },
     {
-      "owner": "mathieucarbou",
+      "owner": "ESP32Async",
       "name": "AsyncTCP",
+      "version": "3.6.1",
       "platforms": ["espressif32", "libretiny"]
     },
     {
