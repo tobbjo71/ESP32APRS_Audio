@@ -19,6 +19,7 @@
 */
 #include "Arduino.h"
 #include "AsyncEventSource.h"
+#include "AsyncWebLock.h" // SM0TGY 2.42
 void asyncWebStalledClient(); // SM0TGY: defined weak in AsyncWebSocket.cpp
 
 static String generateEventMessage(const char *message, const char *event, uint32_t id, uint32_t reconnect){
@@ -191,12 +192,14 @@ AsyncEventSourceClient::~AsyncEventSourceClient(){
 }
 
 void AsyncEventSourceClient::_queueMessage(AsyncEventSourceMessage *dataMessage){
+  AWS_LOCK(); // SM0TGY 2.42
   if(!_tryQueueMessage(dataMessage)){
       ets_printf("AsyncEventSourceClient: ERROR: Queue is full, communications too slow, dropping event");
   }
 }
 
 bool AsyncEventSourceClient::_tryQueueMessage(AsyncEventSourceMessage *dataMessage){
+  AWS_LOCK(); // SM0TGY 2.42
   if(dataMessage == NULL)
     return true;
   if(!connected()){
@@ -217,10 +220,12 @@ bool AsyncEventSourceClient::_tryQueueMessage(AsyncEventSourceMessage *dataMessa
 }
 
 void AsyncEventSourceClient::_onAck(size_t len, uint32_t time){
+  AWS_LOCK(); // SM0TGY 2.42
   _runQueue();
 }
 
 void AsyncEventSourceClient::_onPoll(){
+  AWS_LOCK(); // SM0TGY 2.42
   if(_fullSince){ // SM0TGY: stalled client, closed from the async_tcp task after 10 s full
     if(_messageQueue.length() < SSE_MAX_QUEUED_MESSAGES){
       _fullSince = 0;
@@ -238,33 +243,40 @@ void AsyncEventSourceClient::_onPoll(){
 
 
 void AsyncEventSourceClient::_onTimeout(uint32_t time __attribute__((unused))){
+  AWS_LOCK(); // SM0TGY 2.42
   _client->close(true);
 }
 
 void AsyncEventSourceClient::_onDisconnect(){
+  AWS_LOCK(); // SM0TGY 2.42
   _client = NULL;
   _server->_handleDisconnect(this);
 }
 
 void AsyncEventSourceClient::close(){
+  AWS_LOCK(); // SM0TGY 2.42
   if(_client != NULL)
     _client->close();
 }
 
 void AsyncEventSourceClient::write(const char * message, size_t len){
+  AWS_LOCK(); // SM0TGY 2.42
   try_write(message, len);
 }
 
 bool AsyncEventSourceClient::try_write(const char * message, size_t len){
+  AWS_LOCK(); // SM0TGY 2.42
   return _tryQueueMessage(new AsyncEventSourceMessage(message, len));
 }
 
 void AsyncEventSourceClient::send(const char *message, const char *event, uint32_t id, uint32_t reconnect){
+  AWS_LOCK(); // SM0TGY 2.42
   String ev = generateEventMessage(message, event, id, reconnect);
   _queueMessage(new AsyncEventSourceMessage(ev.c_str(), ev.length()));
 }
 
 void AsyncEventSourceClient::_runQueue(){
+  AWS_LOCK(); // SM0TGY 2.42
 #if defined(ESP32)
   if(!this->_messageQueue_mutex.try_lock()) {
     return;
@@ -320,18 +332,22 @@ AsyncEventSource::~AsyncEventSource(){
 }
 
 void AsyncEventSource::onConnect(ArEventHandlerFunction cb){
+  AWS_LOCK(); // SM0TGY 2.42
   _connectcb = cb;
 }
 
 void AsyncEventSource::onConnect(ArEventHandlerFunction2 cb){
+  AWS_LOCK(); // SM0TGY 2.42
   _connectcb2 = cb;
 }
 
 void AsyncEventSource::onDisconnect(ArEventHandlerFunction2 cb){
+  AWS_LOCK(); // SM0TGY 2.42
   _disconnectcb = cb;
 }
 
 void AsyncEventSource::_addClient(AsyncEventSourceClient * client){
+  AWS_LOCK(); // SM0TGY 2.42
   /*char * temp = (char *)malloc(2054);
   if(temp != NULL){
     memset(temp+1,' ',2048);
@@ -353,12 +369,14 @@ void AsyncEventSource::_addClient(AsyncEventSourceClient * client){
 }
 
 void AsyncEventSource::_handleDisconnect(AsyncEventSourceClient * client){
+  AWS_LOCK(); // SM0TGY 2.42
   _clients.remove(client);
   if(_disconnectcb)
     _disconnectcb(this, client);
 }
 
 void AsyncEventSource::close(){
+  AWS_LOCK(); // SM0TGY 2.42
   for(const auto &c: _clients){
     if(c->connected())
       c->close();
@@ -367,6 +385,7 @@ void AsyncEventSource::close(){
 
 // pmb fix
 size_t AsyncEventSource::avgPacketsWaiting() const {
+  AWS_LOCK(); // SM0TGY 2.42
   if(_clients.isEmpty())
     return 0;
 
@@ -384,10 +403,12 @@ size_t AsyncEventSource::avgPacketsWaiting() const {
 }
 
 void AsyncEventSource::send(const char *message, const char *event, uint32_t id, uint32_t reconnect){
+  AWS_LOCK(); // SM0TGY 2.42
   try_send(message, event, id, reconnect);
 }
 
 bool AsyncEventSource::try_send(const char *message, const char *event, uint32_t id, uint32_t reconnect){
+  AWS_LOCK(); // SM0TGY 2.42
   String ev = generateEventMessage(message, event, id, reconnect);
   bool succeeded = false;
   for(const auto &c: _clients){
@@ -400,12 +421,14 @@ bool AsyncEventSource::try_send(const char *message, const char *event, uint32_t
 }
 
 size_t AsyncEventSource::count() const {
+  AWS_LOCK(); // SM0TGY 2.42
   return _clients.count_if([](AsyncEventSourceClient *c){
     return c->connected();
   });
 }
 
 bool AsyncEventSource::canHandle(AsyncWebServerRequest *request){
+  AWS_LOCK(); // SM0TGY 2.42
   if(request->method() != HTTP_GET || !request->url().equals(_url)) {
     return false;
   }
@@ -414,6 +437,7 @@ bool AsyncEventSource::canHandle(AsyncWebServerRequest *request){
 }
 
 void AsyncEventSource::handleRequest(AsyncWebServerRequest *request){
+  AWS_LOCK(); // SM0TGY 2.42
   if((_username != "" && _password != "") && !request->authenticate(_username.c_str(), _password.c_str()))
     return request->requestAuthentication();
   request->send(new AsyncEventSourceResponse(this));

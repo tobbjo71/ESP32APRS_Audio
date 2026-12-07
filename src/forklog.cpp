@@ -1,7 +1,7 @@
 /*
  SM0TGY 2.38: diagnostic log.
 
- Every 10 min, at start-up and after a crash the tracker writes one JSON line with the /diag values
+ Every 10 min, 60 s after start-up and at once after a crash restart (2.42) the tracker writes one JSON line with the /diag values
  (src/webservice.cpp forkDiagJson) to /diaglog.jsonl in its own flash (LittleFS). When the file
  passes 128 kB it becomes /diaglog.old, so about two weeks are kept. /diaglog downloads both.
 
@@ -132,9 +132,14 @@ static void flogUploadTask(void *)
 
 static void flogTask(void *)
 {
-	vTaskDelay(60000 / portTICK_PERIOD_MS); // let Wi-Fi, GPS and the clock settle
 	bool crashed = (diagResetReason == ESP_RST_PANIC || diagResetReason == ESP_RST_INT_WDT || diagResetReason == ESP_RST_TASK_WDT || diagResetReason == ESP_RST_WDT);
-	flogAppend(crashed ? "crash" : "boot");
+	// 2.42: a crash is written at once. A second crash within 60 s of the restart overwrote the
+	// first one's core dump before it was logged (2026-12-06 22:40, 16 in a row 2026-12-07 07:05).
+	// The time ("t") can be wrong this early; "up" is right.
+	if (crashed)
+		flogAppend("crash");
+	vTaskDelay(60000 / portTICK_PERIOD_MS); // let Wi-Fi, GPS and the clock settle
+	flogAppend(crashed ? "snap" : "boot");
 	uint32_t lastSnap = millis();
 	uint32_t lastUp = millis();
 	bool upSoon = crashed; // send a crash report quickly

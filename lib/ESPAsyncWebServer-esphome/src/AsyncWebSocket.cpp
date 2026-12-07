@@ -20,6 +20,20 @@
 */
 #include "Arduino.h"
 #include "AsyncWebSocket.h"
+#include "AsyncWebLock.h" // SM0TGY 2.42
+
+// SM0TGY 2.42: the shared lock (see AsyncWebLock.h), created on first use
+SemaphoreHandle_t asyncWebLockHandle(){
+  static SemaphoreHandle_t mx = NULL;
+  static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
+  if(mx) return mx;
+  SemaphoreHandle_t n = xSemaphoreCreateRecursiveMutex();
+  portENTER_CRITICAL(&mux);
+  if(!mx){ mx = n; n = NULL; }
+  portEXIT_CRITICAL(&mux);
+  if(n) vSemaphoreDelete(n);
+  return mx;
+}
 
 // SM0TGY: hook for the application's diagnostics; default does nothing
 void __attribute__((weak)) asyncWebStalledClient() {}
@@ -495,6 +509,8 @@ AsyncWebSocketClient::~AsyncWebSocketClient(){
 }
 
 void AsyncWebSocketClient::_onAck(size_t len, uint32_t time){
+  AWS_LOCK(); // SM0TGY 2.42
+  if(!_client) return; // SM0TGY 2.42: already disconnected
   _lastMessageTime = millis();
   if(!_controlQueue.isEmpty()){
     auto head = _controlQueue.front();
@@ -517,6 +533,8 @@ void AsyncWebSocketClient::_onAck(size_t len, uint32_t time){
 }
 
 void AsyncWebSocketClient::_onPoll(){
+  AWS_LOCK(); // SM0TGY 2.42
+  if(!_client) return; // SM0TGY 2.42: already disconnected
   if(_fullSince){ // SM0TGY: see _queueMessage
     if(_messageQueue.length() < WS_MAX_QUEUED_MESSAGES){
       _fullSince = 0; // drained: the client is reading
@@ -535,6 +553,7 @@ void AsyncWebSocketClient::_onPoll(){
 }
 
 void AsyncWebSocketClient::_runQueue(){
+  AWS_LOCK(); // SM0TGY 2.42
   while(!_messageQueue.isEmpty() && _messageQueue.front()->finished()){
     _messageQueue.remove(_messageQueue.front());
   }
@@ -547,11 +566,13 @@ void AsyncWebSocketClient::_runQueue(){
 }
 
 bool AsyncWebSocketClient::queueIsFull(){
+  AWS_LOCK(); // SM0TGY 2.42
   if((_messageQueue.length() >= WS_MAX_QUEUED_MESSAGES) || (_status != WS_CONNECTED) ) return true;
   return false;
 }
 
 void AsyncWebSocketClient::_queueMessage(AsyncWebSocketMessage *dataMessage){
+  AWS_LOCK(); // SM0TGY 2.42
   if(dataMessage == NULL)
     return;
   if(_status != WS_CONNECTED){
@@ -575,6 +596,7 @@ void AsyncWebSocketClient::_queueMessage(AsyncWebSocketMessage *dataMessage){
 }
 
 void AsyncWebSocketClient::_queueControl(AsyncWebSocketControl *controlMessage){
+  AWS_LOCK(); // SM0TGY 2.42
   if(controlMessage == NULL)
     return;
   _controlQueue.add(controlMessage);
@@ -583,6 +605,7 @@ void AsyncWebSocketClient::_queueControl(AsyncWebSocketControl *controlMessage){
 }
 
 void AsyncWebSocketClient::close(uint16_t code, const char * message){
+  AWS_LOCK(); // SM0TGY 2.42
   if(_status != WS_CONNECTED)
     return;
   if(code){
@@ -608,23 +631,31 @@ void AsyncWebSocketClient::close(uint16_t code, const char * message){
 }
 
 void AsyncWebSocketClient::ping(uint8_t *data, size_t len){
+  AWS_LOCK(); // SM0TGY 2.42
   if(_status == WS_CONNECTED)
     _queueControl(new AsyncWebSocketControl(WS_PING, data, len));
 }
 
-void AsyncWebSocketClient::_onError(int8_t){}
+void AsyncWebSocketClient::_onError(int8_t){
+  AWS_LOCK(); // SM0TGY 2.42
+ }
 
 void AsyncWebSocketClient::_onTimeout(uint32_t time){
+  AWS_LOCK(); // SM0TGY 2.42
+  if(!_client) return; // SM0TGY 2.42: already disconnected
   (void)time;
   _client->close(true);
 }
 
 void AsyncWebSocketClient::_onDisconnect(){
+  AWS_LOCK(); // SM0TGY 2.42
   _client = NULL;
   _server->_handleDisconnect(this);
 }
 
 void AsyncWebSocketClient::_onData(void *pbuf, size_t plen){
+  AWS_LOCK(); // SM0TGY 2.42
+  if(!_client) return; // SM0TGY 2.42: already disconnected
   _lastMessageTime = millis();
   uint8_t *data = (uint8_t*)pbuf;
   while(plen > 0){
@@ -686,7 +717,8 @@ void AsyncWebSocketClient::_onData(void *pbuf, size_t plen){
         }
         if(_status == WS_DISCONNECTING){
           _status = WS_DISCONNECTED;
-          _client->close(true);
+          _client->close(true); // SM0TGY 2.42: deletes this client via onDisconnect; touch nothing after
+          return;
         } else {
           _status = WS_DISCONNECTING;
           _client->ackLater();
@@ -716,6 +748,7 @@ void AsyncWebSocketClient::_onData(void *pbuf, size_t plen){
 }
 
 size_t AsyncWebSocketClient::printf(const char *format, ...) {
+  AWS_LOCK(); // SM0TGY 2.42
   va_list arg;
   va_start(arg, format);
   char* temp = new char[MAX_PRINTF_LEN];
@@ -747,6 +780,7 @@ size_t AsyncWebSocketClient::printf(const char *format, ...) {
 
 #ifndef ESP32
 size_t AsyncWebSocketClient::printf_P(PGM_P formatP, ...) {
+  AWS_LOCK(); // SM0TGY 2.42
   va_list arg;
   va_start(arg, formatP);
   char* temp = new char[MAX_PRINTF_LEN];
@@ -778,21 +812,27 @@ size_t AsyncWebSocketClient::printf_P(PGM_P formatP, ...) {
 #endif
 
 void AsyncWebSocketClient::text(const char * message, size_t len){
+  AWS_LOCK(); // SM0TGY 2.42
   _queueMessage(new AsyncWebSocketBasicMessage(message, len));
 }
 void AsyncWebSocketClient::text(const char * message){
+  AWS_LOCK(); // SM0TGY 2.42
   text(message, strlen(message));
 }
 void AsyncWebSocketClient::text(uint8_t * message, size_t len){
+  AWS_LOCK(); // SM0TGY 2.42
   text((const char *)message, len);
 }
 void AsyncWebSocketClient::text(char * message){
+  AWS_LOCK(); // SM0TGY 2.42
   text(message, strlen(message));
 }
 void AsyncWebSocketClient::text(const String &message){
+  AWS_LOCK(); // SM0TGY 2.42
   text(message.c_str(), message.length());
 }
 void AsyncWebSocketClient::text(const __FlashStringHelper *data){
+  AWS_LOCK(); // SM0TGY 2.42
   PGM_P p = reinterpret_cast<PGM_P>(data);
   size_t n = 0;
   while (1) {
@@ -810,25 +850,32 @@ void AsyncWebSocketClient::text(const __FlashStringHelper *data){
 }
 void AsyncWebSocketClient::text(AsyncWebSocketMessageBuffer * buffer)
 {
+  AWS_LOCK(); // SM0TGY 2.42
   _queueMessage(new AsyncWebSocketMultiMessage(buffer));
 }
 
 void AsyncWebSocketClient::binary(const char * message, size_t len){
+  AWS_LOCK(); // SM0TGY 2.42
   _queueMessage(new AsyncWebSocketBasicMessage(message, len, WS_BINARY));
 }
 void AsyncWebSocketClient::binary(const char * message){
+  AWS_LOCK(); // SM0TGY 2.42
   binary(message, strlen(message));
 }
 void AsyncWebSocketClient::binary(uint8_t * message, size_t len){
+  AWS_LOCK(); // SM0TGY 2.42
   binary((const char *)message, len);
 }
 void AsyncWebSocketClient::binary(char * message){
+  AWS_LOCK(); // SM0TGY 2.42
   binary(message, strlen(message));
 }
 void AsyncWebSocketClient::binary(const String &message){
+  AWS_LOCK(); // SM0TGY 2.42
   binary(message.c_str(), message.length());
 }
 void AsyncWebSocketClient::binary(const __FlashStringHelper *data, size_t len){
+  AWS_LOCK(); // SM0TGY 2.42
   PGM_P p = reinterpret_cast<PGM_P>(data);
   char * message = (char*) malloc(len);
   if(message){
@@ -841,10 +888,12 @@ void AsyncWebSocketClient::binary(const __FlashStringHelper *data, size_t len){
 }
 void AsyncWebSocketClient::binary(AsyncWebSocketMessageBuffer * buffer)
 {
+  AWS_LOCK(); // SM0TGY 2.42
   _queueMessage(new AsyncWebSocketMultiMessage(buffer, WS_BINARY));
 }
 
 IPAddress AsyncWebSocketClient::remoteIP() {
+  AWS_LOCK(); // SM0TGY 2.42
     if(!_client) {
         return IPAddress((uint32_t)0);
     }
@@ -852,6 +901,7 @@ IPAddress AsyncWebSocketClient::remoteIP() {
 }
 
 uint16_t AsyncWebSocketClient::remotePort() {
+  AWS_LOCK(); // SM0TGY 2.42
     if(!_client) {
         return 0;
     }
@@ -877,16 +927,19 @@ AsyncWebSocket::AsyncWebSocket(const String& url)
 AsyncWebSocket::~AsyncWebSocket(){}
 
 void AsyncWebSocket::_handleEvent(AsyncWebSocketClient * client, AwsEventType type, void * arg, uint8_t *data, size_t len){
+  AWS_LOCK(); // SM0TGY 2.42
   if(_eventHandler != NULL){
     _eventHandler(this, client, type, arg, data, len);
   }
 }
 
 void AsyncWebSocket::_addClient(AsyncWebSocketClient * client){
+  AWS_LOCK(); // SM0TGY 2.42
   _clients.add(client);
 }
 
 void AsyncWebSocket::_handleDisconnect(AsyncWebSocketClient * client){
+  AWS_LOCK(); // SM0TGY 2.42
 
   _clients.remove_first([=](AsyncWebSocketClient * c){
     return c->id() == client->id();
@@ -894,6 +947,7 @@ void AsyncWebSocket::_handleDisconnect(AsyncWebSocketClient * client){
 }
 
 bool AsyncWebSocket::availableForWriteAll(){
+  AWS_LOCK(); // SM0TGY 2.42
   for(const auto& c: _clients){
     if(c->queueIsFull()) return false;
   }
@@ -901,6 +955,7 @@ bool AsyncWebSocket::availableForWriteAll(){
 }
 
 bool AsyncWebSocket::availableForWrite(uint32_t id){
+  AWS_LOCK(); // SM0TGY 2.42
   for(const auto& c: _clients){
     if(c->queueIsFull() && (c->id() == id )) return false;
   }
@@ -908,12 +963,14 @@ bool AsyncWebSocket::availableForWrite(uint32_t id){
 }
 
 size_t AsyncWebSocket::count() const {
+  AWS_LOCK(); // SM0TGY 2.42
   return _clients.count_if([](AsyncWebSocketClient * c){
     return c->status() == WS_CONNECTED;
   });
 }
 
 AsyncWebSocketClient * AsyncWebSocket::client(uint32_t id){
+  AWS_LOCK(); // SM0TGY 2.42
   for(const auto &c: _clients){
     if(c->id() == id && c->status() == WS_CONNECTED){
       return c;
@@ -924,12 +981,14 @@ AsyncWebSocketClient * AsyncWebSocket::client(uint32_t id){
 
 
 void AsyncWebSocket::close(uint32_t id, uint16_t code, const char * message){
+  AWS_LOCK(); // SM0TGY 2.42
   AsyncWebSocketClient * c = client(id);
   if(c)
     c->close(code, message);
 }
 
 void AsyncWebSocket::closeAll(uint16_t code, const char * message){
+  AWS_LOCK(); // SM0TGY 2.42
   for(const auto& c: _clients){
     if(c->status() == WS_CONNECTED)
       c->close(code, message);
@@ -938,18 +997,21 @@ void AsyncWebSocket::closeAll(uint16_t code, const char * message){
 
 void AsyncWebSocket::cleanupClients(uint16_t maxClients)
 {
+  AWS_LOCK(); // SM0TGY 2.42
   if (count() > maxClients){
     _clients.front()->close();
   }
 }
 
 void AsyncWebSocket::ping(uint32_t id, uint8_t *data, size_t len){
+  AWS_LOCK(); // SM0TGY 2.42
   AsyncWebSocketClient * c = client(id);
   if(c)
     c->ping(data, len);
 }
 
 void AsyncWebSocket::pingAll(uint8_t *data, size_t len){
+  AWS_LOCK(); // SM0TGY 2.42
   for(const auto& c: _clients){
     if(c->status() == WS_CONNECTED)
       c->ping(data, len);
@@ -957,12 +1019,14 @@ void AsyncWebSocket::pingAll(uint8_t *data, size_t len){
 }
 
 void AsyncWebSocket::text(uint32_t id, const char * message, size_t len){
+  AWS_LOCK(); // SM0TGY 2.42
   AsyncWebSocketClient * c = client(id);
   if(c)
     c->text(message, len);
 }
 
 void AsyncWebSocket::textAll(AsyncWebSocketMessageBuffer * buffer){
+  AWS_LOCK(); // SM0TGY 2.42
   if (!buffer) return;
   buffer->lock();
   for(const auto& c: _clients){
@@ -976,23 +1040,27 @@ void AsyncWebSocket::textAll(AsyncWebSocketMessageBuffer * buffer){
 
 
 void AsyncWebSocket::textAll(const char * message, size_t len){
+  AWS_LOCK(); // SM0TGY 2.42
   AsyncWebSocketMessageBuffer * WSBuffer = makeBuffer((uint8_t *)message, len);
     textAll(WSBuffer);
 }
 
 void AsyncWebSocket::binary(uint32_t id, const char * message, size_t len){
+  AWS_LOCK(); // SM0TGY 2.42
   AsyncWebSocketClient * c = client(id);
   if(c)
     c->binary(message, len);
 }
 
 void AsyncWebSocket::binaryAll(const char * message, size_t len){
+  AWS_LOCK(); // SM0TGY 2.42
   AsyncWebSocketMessageBuffer * buffer = makeBuffer((uint8_t *)message, len);
   binaryAll(buffer);
 }
 
 void AsyncWebSocket::binaryAll(AsyncWebSocketMessageBuffer * buffer)
 {
+  AWS_LOCK(); // SM0TGY 2.42
   if (!buffer) return;
   buffer->lock();
     for(const auto& c: _clients){
@@ -1004,12 +1072,14 @@ void AsyncWebSocket::binaryAll(AsyncWebSocketMessageBuffer * buffer)
 }
 
 void AsyncWebSocket::message(uint32_t id, AsyncWebSocketMessage *message){
+  AWS_LOCK(); // SM0TGY 2.42
   AsyncWebSocketClient * c = client(id);
   if(c)
     c->message(message);
 }
 
 void AsyncWebSocket::messageAll(AsyncWebSocketMultiMessage *message){
+  AWS_LOCK(); // SM0TGY 2.42
   for(const auto& c: _clients){
     if(c->status() == WS_CONNECTED)
       c->message(message);
@@ -1018,6 +1088,7 @@ void AsyncWebSocket::messageAll(AsyncWebSocketMultiMessage *message){
 }
 
 size_t AsyncWebSocket::printf(uint32_t id, const char *format, ...){
+  AWS_LOCK(); // SM0TGY 2.42
   AsyncWebSocketClient * c = client(id);
   if(c){
     va_list arg;
@@ -1030,6 +1101,7 @@ size_t AsyncWebSocket::printf(uint32_t id, const char *format, ...){
 }
 
 size_t AsyncWebSocket::printfAll(const char *format, ...) {
+  AWS_LOCK(); // SM0TGY 2.42
   va_list arg;
   char* temp = new char[MAX_PRINTF_LEN];
   if(!temp){
@@ -1055,6 +1127,7 @@ size_t AsyncWebSocket::printfAll(const char *format, ...) {
 
 #ifndef ESP32
 size_t AsyncWebSocket::printf_P(uint32_t id, PGM_P formatP, ...){
+  AWS_LOCK(); // SM0TGY 2.42
   AsyncWebSocketClient * c = client(id);
   if(c != NULL){
     va_list arg;
@@ -1068,6 +1141,7 @@ size_t AsyncWebSocket::printf_P(uint32_t id, PGM_P formatP, ...){
 #endif
 
 size_t AsyncWebSocket::printfAll_P(PGM_P formatP, ...) {
+  AWS_LOCK(); // SM0TGY 2.42
   va_list arg;
   char* temp = new char[MAX_PRINTF_LEN];
   if(!temp){
@@ -1092,70 +1166,90 @@ size_t AsyncWebSocket::printfAll_P(PGM_P formatP, ...) {
 }
 
 void AsyncWebSocket::text(uint32_t id, const char * message){
+  AWS_LOCK(); // SM0TGY 2.42
   text(id, message, strlen(message));
 }
 void AsyncWebSocket::text(uint32_t id, uint8_t * message, size_t len){
+  AWS_LOCK(); // SM0TGY 2.42
   text(id, (const char *)message, len);
 }
 void AsyncWebSocket::text(uint32_t id, char * message){
+  AWS_LOCK(); // SM0TGY 2.42
   text(id, message, strlen(message));
 }
 void AsyncWebSocket::text(uint32_t id, const String &message){
+  AWS_LOCK(); // SM0TGY 2.42
   text(id, message.c_str(), message.length());
 }
 void AsyncWebSocket::text(uint32_t id, const __FlashStringHelper *message){
+  AWS_LOCK(); // SM0TGY 2.42
   AsyncWebSocketClient * c = client(id);
   if(c != NULL)
     c->text(message);
 }
 void AsyncWebSocket::textAll(const char * message){
+  AWS_LOCK(); // SM0TGY 2.42
   textAll(message, strlen(message));
 }
 void AsyncWebSocket::textAll(uint8_t * message, size_t len){
+  AWS_LOCK(); // SM0TGY 2.42
   textAll((const char *)message, len);
 }
 void AsyncWebSocket::textAll(char * message){
+  AWS_LOCK(); // SM0TGY 2.42
   textAll(message, strlen(message));
 }
 void AsyncWebSocket::textAll(const String &message){
+  AWS_LOCK(); // SM0TGY 2.42
   textAll(message.c_str(), message.length());
 }
 void AsyncWebSocket::textAll(const __FlashStringHelper *message){
+  AWS_LOCK(); // SM0TGY 2.42
   for(const auto& c: _clients){
     if(c->status() == WS_CONNECTED)
       c->text(message);
   }
 }
 void AsyncWebSocket::binary(uint32_t id, const char * message){
+  AWS_LOCK(); // SM0TGY 2.42
   binary(id, message, strlen(message));
 }
 void AsyncWebSocket::binary(uint32_t id, uint8_t * message, size_t len){
+  AWS_LOCK(); // SM0TGY 2.42
   binary(id, (const char *)message, len);
 }
 void AsyncWebSocket::binary(uint32_t id, char * message){
+  AWS_LOCK(); // SM0TGY 2.42
   binary(id, message, strlen(message));
 }
 void AsyncWebSocket::binary(uint32_t id, const String &message){
+  AWS_LOCK(); // SM0TGY 2.42
   binary(id, message.c_str(), message.length());
 }
 void AsyncWebSocket::binary(uint32_t id, const __FlashStringHelper *message, size_t len){
+  AWS_LOCK(); // SM0TGY 2.42
   AsyncWebSocketClient * c = client(id);
   if(c != NULL)
     c-> binary(message, len);
 }
 void AsyncWebSocket::binaryAll(const char * message){
+  AWS_LOCK(); // SM0TGY 2.42
   binaryAll(message, strlen(message));
 }
 void AsyncWebSocket::binaryAll(uint8_t * message, size_t len){
+  AWS_LOCK(); // SM0TGY 2.42
   binaryAll((const char *)message, len);
 }
 void AsyncWebSocket::binaryAll(char * message){
+  AWS_LOCK(); // SM0TGY 2.42
   binaryAll(message, strlen(message));
 }
 void AsyncWebSocket::binaryAll(const String &message){
+  AWS_LOCK(); // SM0TGY 2.42
   binaryAll(message.c_str(), message.length());
 }
 void AsyncWebSocket::binaryAll(const __FlashStringHelper *message, size_t len){
+  AWS_LOCK(); // SM0TGY 2.42
   for(const auto& c: _clients){
     if(c->status() == WS_CONNECTED)
       c-> binary(message, len);
@@ -1172,6 +1266,7 @@ const char * WS_STR_ACCEPT = "Sec-WebSocket-Accept";
 const char * WS_STR_UUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
 bool AsyncWebSocket::canHandle(AsyncWebServerRequest *request){
+  AWS_LOCK(); // SM0TGY 2.42
   if(!_enabled)
     return false;
 
@@ -1188,6 +1283,7 @@ bool AsyncWebSocket::canHandle(AsyncWebServerRequest *request){
 }
 
 void AsyncWebSocket::handleRequest(AsyncWebServerRequest *request){
+  AWS_LOCK(); // SM0TGY 2.42
   if(!request->hasHeader(WS_STR_VERSION) || !request->hasHeader(WS_STR_KEY)){
     request->send(400);
     return;
@@ -1214,6 +1310,7 @@ void AsyncWebSocket::handleRequest(AsyncWebServerRequest *request){
 
 AsyncWebSocketMessageBuffer * AsyncWebSocket::makeBuffer(size_t size)
 {
+  AWS_LOCK(); // SM0TGY 2.42
   AsyncWebSocketMessageBuffer * buffer = new AsyncWebSocketMessageBuffer(size);
   if (buffer) {
     AsyncWebLockGuard l(_lock);
@@ -1224,6 +1321,7 @@ AsyncWebSocketMessageBuffer * AsyncWebSocket::makeBuffer(size_t size)
 
 AsyncWebSocketMessageBuffer * AsyncWebSocket::makeBuffer(uint8_t * data, size_t size)
 {
+  AWS_LOCK(); // SM0TGY 2.42
   AsyncWebSocketMessageBuffer * buffer = new AsyncWebSocketMessageBuffer(data, size);
 
   if (buffer) {
@@ -1236,6 +1334,7 @@ AsyncWebSocketMessageBuffer * AsyncWebSocket::makeBuffer(uint8_t * data, size_t 
 
 void AsyncWebSocket::_cleanBuffers()
 {
+  AWS_LOCK(); // SM0TGY 2.42
   AsyncWebLockGuard l(_lock);
 
   for(AsyncWebSocketMessageBuffer * c: _buffers){
@@ -1246,6 +1345,7 @@ void AsyncWebSocket::_cleanBuffers()
 }
 
 AsyncWebSocket::AsyncWebSocketClientLinkedList AsyncWebSocket::getClients() const {
+  AWS_LOCK(); // SM0TGY 2.42
   return _clients;
 }
 
