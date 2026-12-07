@@ -9,6 +9,7 @@
  This handler is added first on both servers, so it sees every request. canHandle() runs only in
  the async_tcp task (both servers), so the table needs no lock; /diag only reads the counters.
  It does not touch OpenCPN (own TCP server) or the log upload (outgoing).
+ 2.46: also turns on TCP keepalive for every web connection (see canHandle).
 */
 #include <Arduino.h>
 #include <ESPAsyncWebServer.h>
@@ -72,6 +73,11 @@ public:
 		AsyncClient *c = request->client();
 		if (!c)
 			return false;
+		// 2.46: TCP keepalive on every web connection. A device that went to sleep with a page open
+		// left its connections (and a message stream) established for good: 2026-12-07 18:43 one
+		// active device, 9 established, heap 50 -> 38 kB. Probe after 20 s quiet, every 20 s,
+		// closed after 3 unanswered (about 80 s); awake devices answer in their TCP stack.
+		c->setKeepAlive(20000, 3);
 		uint32_t ip = (uint32_t)c->remoteIP();
 		if (ip == 0 || busyAdmit(ip))
 			return false; // let the normal handlers serve it
