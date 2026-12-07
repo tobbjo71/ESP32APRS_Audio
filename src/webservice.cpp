@@ -12711,7 +12711,8 @@ void handle_gnss(AsyncWebServerRequest *request)
 	strcat(webString, "textArea.value+=atob(raw)+\"\\n\";\n");
 	strcat(webString, "textArea.scrollTop = textArea.scrollHeight;\n");
 	strcat(webString, "}\n");
-	strcat(webString, "ws.onclose=function(){if(document.getElementById(\"raw_txt\")&&window.gnssWs===ws)setTimeout(gnss,3000)};\n"); // SM0TGY: reconnect after a dropped socket
+	strcat(webString, "var gop=false;ws.onopen=function(){gop=true};\n"); // SM0TGY 2.43
+	strcat(webString, "ws.onclose=function(){var r=document.getElementById(\"raw_txt\");if(!r||window.gnssWs!==ws)return;if(gop)setTimeout(gnss,3000);else{r.value='Live view full: at most 2 viewers at a time. Retrying every 30 s.';setTimeout(gnss,30000)}};\n"); // SM0TGY: reconnect after a dropped socket; 2.43: refused (2 viewers) -> 30 s
 	strcat(webString, "};\n</script>\n");
 	strcat(webString, "</head><body>\n");
 
@@ -12857,8 +12858,10 @@ void onWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client, AwsEventTyp
 
 	if (type == WS_EVT_CONNECT)
 	{
-		// SM0TGY: at most two browser connections per live page; the oldest are closed
-		server->cleanupClients(2);
+		// SM0TGY 2.43: the limit of two per live page is now a filter on the upgrade request
+		// (a third is refused, its page retries every 30 s). Closing the oldest instead made
+		// pages with more viewers reconnect in turn every 3 s; the close handshakes crashed
+		// the tracker on 2026-12-07 (2.41 16:16, 2.42 16:38).
 		log_d("Websocket client connection received");
 	}
 	else if (type == WS_EVT_DISCONNECT)
@@ -12906,6 +12909,9 @@ void webService()
 	}
 	ws.onEvent(onWsEvent);
 	ws_gnss.onEvent(onWsEvent);
+	// SM0TGY 2.43: at most two viewers per live page; a third upgrade request is refused
+	ws.setFilter([](AsyncWebServerRequest *r) { return ws.count() < 2; });
+	ws_gnss.setFilter([](AsyncWebServerRequest *r) { return ws_gnss.count() < 2; });
 
 	// web client handlers
 	async_server.on("/", HTTP_GET, [](AsyncWebServerRequest *request)

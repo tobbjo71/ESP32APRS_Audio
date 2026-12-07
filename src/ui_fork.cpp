@@ -132,6 +132,7 @@ static const char UI_PKT[] PROGMEM = R"HTML(<h2 class="pg">Packets <span id="pc"
 <div class="tile" style="margin-bottom:10px"><small>Audio level, last received packet</small><b class="mono" id="pdb">&ndash;</b>
 <div class="lvl"><div style="height:12px"><b id="pbar" style="height:12px;width:0"></b></div></div><span>&minus;40 &hellip; 0 dBV &middot; good &minus;30 &hellip; &minus;15 &middot; red: near clipping (about &minus;13 dBV on this board)</span></div>
 <div class="seg" id="pf"><button type="button" class="on" data-f="">All</button><button type="button" data-f="RX">Received</button><button type="button" data-f="TX">Sent</button></div>
+<p class="muted" id="pfull" style="display:none">Live view full: at most 2 viewers at a time. Retrying every 30 s.</p>
 <div id="pl"><p class="muted">Loading&hellip;</p></div>
 <script>(function(){var L=[],F='',stopped=false;
 function lv(db){var b=document.getElementById('pbar');b.style.width=Math.max(0,Math.min(100,(db+40)/40*100))+'%';b.style.background=db>-14?'var(--red)':(db>=-30?'var(--o5)':'var(--och)');document.getElementById('pdb').textContent=db.toFixed(1)+' dBV'}
@@ -142,7 +143,7 @@ document.querySelectorAll('#pf button').forEach(function(b){b.onclick=function()
 function hm(ts){var t=new Date(Number(ts)*1000);return t.getFullYear()<2020?'--:--':('0'+t.getHours()).slice(-2)+':'+('0'+t.getMinutes()).slice(-2)+':'+('0'+t.getSeconds()).slice(-2)}
 function dbv(mv){var d=20*Math.log10(parseFloat(mv)/1000);return isFinite(d)?d:null}
 var ws=null;function boot(){L.length=0;fetch('/pkt.json').then(function(r){return r.json()}).then(function(a){a.forEach(function(e){L.push({d:e.d,t:hm(e.ts),db:e.d=='RX'?dbv(e.mv):null,r:e.r})});for(var i=0;i<L.length;i++)if(L[i].db!==null){lv(L[i].db);break}draw();live()}).catch(function(){draw();live()})}boot();
-function live(){if(stopped)return;ws=new WebSocket('ws://'+location.hostname+':81/ws');ws.onclose=function(){if(!stopped)setTimeout(boot,3000)};
+function live(){if(stopped)return;var op=false,pf=document.getElementById('pfull');ws=new WebSocket('ws://'+location.hostname+':81/ws');ws.onopen=function(){op=true;pf.style.display='none'};ws.onclose=function(){if(stopped)return;if(op)setTimeout(boot,3000);else{pf.style.display='';setTimeout(live,30000)}};
 ws.onmessage=function(e){var j;try{j=JSON.parse(e.data)}catch(x){return}if(parseInt(j.Active)!=1)return;var d=j.Dir=='TX'?'TX':'RX',db=null;
 if(d=='RX'){db=20*Math.log10(parseFloat(j.mVrms)/1000);if(!isFinite(db))db=null;else lv(db)}
 var raw='';try{raw=atob(j.RAW);raw=decodeURIComponent(escape(raw))}catch(x){}var t=new Date(Number(j.timeStamp)*1000),ts=t.getFullYear()<2020?'--:--':('0'+t.getHours()).slice(-2)+':'+('0'+t.getMinutes()).slice(-2)+':'+('0'+t.getSeconds()).slice(-2);
