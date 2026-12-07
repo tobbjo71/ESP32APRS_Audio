@@ -893,6 +893,8 @@ void handle_symbol(AsyncWebServerRequest *request)
 }
 
 #include "esp_core_dump.h"
+#include "lwip/tcpip.h"
+#include "lwip/priv/tcp_priv.h"
 #include "esp_app_desc.h"
 // ---- SM0TGY: memory and stability diagnostics (/diag) ----
 extern size_t diagMaxPage;
@@ -936,6 +938,34 @@ static void diagTaskRow(char *html, size_t cap, const char *name, TaskHandle_t h
 
 // SM0TGY 2.38: the /diag values as one JSON line for the diagnostic log (src/forklog.cpp).
 // evt: "boot", "snap" or "crash"; extra crash details are added when a core dump of this build exists.
+// SM0TGY 2.44: what the web and TCP side holds right now (2026-12-07: pages hung on four devices)
+volatile uint32_t forkWebRefused = 0; // live-page connections refused by the two-viewer filters
+struct ForkNetNow
+{
+	int act, est, tw, lis;
+	unsigned ws, wsg, sseH, sseM;
+};
+static void forkNetNow(ForkNetNow &k)
+{
+	memset(&k, 0, sizeof(k));
+	LOCK_TCPIP_CORE();
+	for (struct tcp_pcb *p = tcp_active_pcbs; p; p = p->next)
+	{
+		k.act++;
+		if (p->state == ESTABLISHED)
+			k.est++;
+	}
+	for (struct tcp_pcb *p = tcp_tw_pcbs; p; p = p->next)
+		k.tw++;
+	for (struct tcp_pcb_listen *p = tcp_listen_pcbs.listen_pcbs; p; p = p->next)
+		k.lis++;
+	UNLOCK_TCPIP_CORE();
+	k.ws = ws.count();
+	k.wsg = ws_gnss.count();
+	k.sseH = lastheard_events.count();
+	k.sseM = message_events.count();
+}
+
 size_t forkDiagJson(char *b, size_t cap, const char *evt)
 {
 	extern volatile uint32_t clkSetCount;
@@ -959,6 +989,12 @@ size_t forkDiagJson(char *b, size_t cap, const char *evt)
 					 (unsigned long)clkSetCount, (unsigned)clkSetLastSrc, (long)clkSetLastDelta);
 	if (n < 0 || (size_t)n >= cap)
 		return 0;
+	{
+		ForkNetNow k;
+		forkNetNow(k);
+		n += snprintf(b + n, cap - n, ",\"net\":{\"tcp\":%d,\"est\":%d,\"tw\":%d,\"lis\":%d,\"ws\":%u,\"wsg\":%u,\"sse\":\"%u/%u\",\"ref\":%lu}",
+					  k.act, k.est, k.tw, k.lis, k.ws, k.wsg, k.sseH, k.sseM, (unsigned long)forkWebRefused);
+	}
 	{ // SM0TGY 2.40: GPS time minus system clock (s), age of the parsed time (ms), satellites
 		extern bool forkGpsClockDiff(long *diff, uint32_t *age, char *hhmmss, size_t cap);
 		extern TinyGPSPlus gps;
@@ -1020,6 +1056,16 @@ void handle_diag(AsyncWebServerRequest *request)
 	strlcat(html, "<h3>SM0TGY v" FORK_VERSION " &ndash; diagnostics</h3>\n<p><a href=\"/diaglog\">Download the diagnostic log</a> (values every 10 min, restarts, crashes)</p>\n<table border=\"1\" cellpadding=\"3\">\n", cap);
 	snprintf(row, sizeof(row), "<tr><td>Uptime</td><td>%lu s</td></tr>\n", (unsigned long)(millis() / 1000));
 	strlcat(html, row, cap);
+	{ // SM0TGY 2.44
+		ForkNetNow k;
+		forkNetNow(k);
+		snprintf(row, sizeof(row), "<tr><td>TCP now (max 16)</td><td>%d connections (%d established), %d closing (TIME_WAIT), %d listening</td></tr>\n",
+				 k.act, k.est, k.tw, k.lis);
+		strlcat(html, row, cap);
+		snprintf(row, sizeof(row), "<tr><td>Live pages now</td><td>Packets %u, GNSS %u, Heard %u, Messages %u &middot; refused (max 2 each) %lu</td></tr>\n",
+				 k.ws, k.wsg, k.sseH, k.sseM, (unsigned long)forkWebRefused);
+		strlcat(html, row, cap);
+	}
 	snprintf(row, sizeof(row), "<tr><td>Last reset</td><td>%s</td></tr>\n<tr><td>Crash resets in a row</td><td>%u</td></tr>\n", diagLastWasLowHeap ? "Software restart (LOW HEAP guard)" : diagResetName(diagResetReason), (unsigned)diagCrashCount);
 	strlcat(html, row, cap);
 	snprintf(row, sizeof(row), "<tr><td>Heap free now</td><td>%u bytes</td></tr>\n<tr><td>Heap free, lowest since boot</td><td>%u bytes</td></tr>\n",
@@ -12910,8 +12956,8 @@ void webService()
 	ws.onEvent(onWsEvent);
 	ws_gnss.onEvent(onWsEvent);
 	// SM0TGY 2.43: at most two viewers per live page; a third upgrade request is refused
-	ws.setFilter([](AsyncWebServerRequest *r) { return ws.count() < 2; });
-	ws_gnss.setFilter([](AsyncWebServerRequest *r) { return ws_gnss.count() < 2; });
+	ws.setFilter([](AsyncWebServerRequest *r) { bool ok = ws.count() < 2; if (!ok) forkWebRefused++; return ok; });
+	ws_gnss.setFilter([](AsyncWebServerRequest *r) { bool ok = ws_gnss.count() < 2; if (!ok) forkWebRefused++; return ok; });
 
 	// web client handlers
 	async_server.on("/", HTTP_GET, [](AsyncWebServerRequest *request)
@@ -13076,8 +13122,8 @@ void webService()
 
 	// SM0TGY: at most two connections per live page. Checked in the handler filter, before the
 	// client object exists; closing inside onConnect freed it while its constructor still ran (v1.11-v1.17 crash).
-	lastheard_events.setFilter([](AsyncWebServerRequest *r) { return lastheard_events.count() < 2; });
-	message_events.setFilter([](AsyncWebServerRequest *r) { return message_events.count() < 2; });
+	lastheard_events.setFilter([](AsyncWebServerRequest *r) { bool ok = lastheard_events.count() < 2; if (!ok) forkWebRefused++; return ok; });
+	message_events.setFilter([](AsyncWebServerRequest *r) { bool ok = message_events.count() < 2; if (!ok) forkWebRefused++; return ok; });
 	lastheard_events.onConnect([](AsyncEventSourceClient *client)
 							   {
     if(client->lastId()){
