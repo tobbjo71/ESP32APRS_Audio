@@ -53,7 +53,7 @@ function selectTab(e,n){var m={DashBoard:'heard',RX:'pkt',MSG:'msg'};go(m[n]||'m
 function ago(s){if(s<60)return s+' s';if(s<3600)return Math.round(s/60)+' min';return Math.round(s/3600)+' h'}
 function fup(u){var d=Math.floor(u/86400),h=Math.floor(u%86400/3600),m=Math.floor(u%3600/60);return(d?d+' d ':'')+h+' h '+m+' min'}
 function chip(t,c){return '<span class="chip '+(c||'')+'"><i></i>'+t+'</span>'}
-function st(){fetch('/status.json').then(function(r){return r.json()}).then(function(s){ST=s;
+function st(){fetch('/status.json').then(function(r){if(r.status==503){location.reload();throw 0}return r.json()}).then(function(s){ST=s;
 document.getElementById('hCall').textContent=s.call;document.getElementById('hSub').textContent=s.host+' \u00b7 v'+s.ver;document.getElementById('hTime').textContent=s.time;
 var c=s.gps.fix?chip('GPS '+s.gps.sat+' sat'):chip('GPS no fix','w');
 c+=s.bt==2?chip('BT app connected'):(s.bt==1?chip('BT waiting','off'):'');

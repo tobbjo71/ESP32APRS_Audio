@@ -288,6 +288,9 @@ void handle_logout(AsyncWebServerRequest *request)
 extern void handle_ui_shell(AsyncWebServerRequest *request);
 extern void uiForkRoutes(AsyncWebServer &srv);
 extern void otaGithubRoutes(AsyncWebServer &srv);
+extern void forkBusyBegin(AsyncWebServer &pages, AsyncWebServer &live);
+extern int forkBusyActive();
+extern uint32_t forkBusyRefused();
 extern const char UI_OTA[];
 void setMainPage(AsyncWebServerRequest *request)
 {
@@ -992,8 +995,8 @@ size_t forkDiagJson(char *b, size_t cap, const char *evt)
 	{
 		ForkNetNow k;
 		forkNetNow(k);
-		n += snprintf(b + n, cap - n, ",\"net\":{\"tcp\":%d,\"est\":%d,\"tw\":%d,\"lis\":%d,\"ws\":%u,\"wsg\":%u,\"sse\":\"%u/%u\",\"ref\":%lu}",
-					  k.act, k.est, k.tw, k.lis, k.ws, k.wsg, k.sseH, k.sseM, (unsigned long)forkWebRefused);
+		n += snprintf(b + n, cap - n, ",\"net\":{\"tcp\":%d,\"est\":%d,\"tw\":%d,\"lis\":%d,\"ws\":%u,\"wsg\":%u,\"sse\":\"%u/%u\",\"ref\":%lu,\"dev\":%d,\"busy\":%lu}",
+					  k.act, k.est, k.tw, k.lis, k.ws, k.wsg, k.sseH, k.sseM, (unsigned long)forkWebRefused, forkBusyActive(), (unsigned long)forkBusyRefused());
 	}
 	{ // SM0TGY 2.40: GPS time minus system clock (s), age of the parsed time (ms), satellites
 		extern bool forkGpsClockDiff(long *diff, uint32_t *age, char *hhmmss, size_t cap);
@@ -1064,6 +1067,9 @@ void handle_diag(AsyncWebServerRequest *request)
 		strlcat(html, row, cap);
 		snprintf(row, sizeof(row), "<tr><td>Live pages now</td><td>Packets %u, GNSS %u, Heard %u, Messages %u &middot; refused (max 2 each) %lu</td></tr>\n",
 				 k.ws, k.wsg, k.sseH, k.sseM, (unsigned long)forkWebRefused);
+		strlcat(html, row, cap);
+		snprintf(row, sizeof(row), "<tr><td>Devices on the web pages</td><td>%d of 2 &middot; requests answered &quot;busy&quot; %lu</td></tr>\n",
+				 forkBusyActive(), (unsigned long)forkBusyRefused());
 		strlcat(html, row, cap);
 	}
 	snprintf(row, sizeof(row), "<tr><td>Last reset</td><td>%s</td></tr>\n<tr><td>Crash resets in a row</td><td>%u</td></tr>\n", diagLastWasLowHeap ? "Software restart (LOW HEAP guard)" : diagResetName(diagResetReason), (unsigned)diagCrashCount);
@@ -12953,6 +12959,7 @@ void webService()
 	{
 		return;
 	}
+	forkBusyBegin(async_server, async_websocket); // SM0TGY 2.45: max two devices; must be the first handler
 	ws.onEvent(onWsEvent);
 	ws_gnss.onEvent(onWsEvent);
 	// SM0TGY 2.43: at most two viewers per live page; a third upgrade request is refused
