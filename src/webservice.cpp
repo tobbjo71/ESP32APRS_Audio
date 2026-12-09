@@ -1005,8 +1005,15 @@ size_t forkDiagJson(char *b, size_t cap, const char *evt)
 		uint32_t a;
 		char g[24];
 		if (forkGpsClockDiff(&d, &a, g, sizeof(g)))
-			n += snprintf(b + n, cap - n, ",\"gps\":{\"dt\":%ld,\"age\":%lu,\"time\":\"%s\",\"sat\":%lu,\"fix\":%d}", d, (unsigned long)a, g,
-						  (unsigned long)gps.satellites.value(), gps.location.isValid() ? 1 : 0);
+		{
+			// 2.47: fix = a position within the last 2 s (isValid stays true for ever after the first fix);
+			// back/bmax = GNSS time went backwards against millis() (count, largest step in s)
+			extern uint32_t gpsBackCount;
+			extern long gpsBackMax;
+			n += snprintf(b + n, cap - n, ",\"gps\":{\"dt\":%ld,\"age\":%lu,\"time\":\"%s\",\"sat\":%lu,\"fix\":%d,\"back\":%lu,\"bmax\":%ld}", d, (unsigned long)a, g,
+						  (unsigned long)gps.satellites.value(), (gps.location.isValid() && gps.location.age() < 2000) ? 1 : 0,
+						  (unsigned long)gpsBackCount, gpsBackMax);
+		}
 		else
 			n += snprintf(b + n, cap - n, ",\"gps\":null");
 	}

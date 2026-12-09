@@ -1011,10 +1011,16 @@ void forkClockNote(time_t newUtc, uint8_t src)
 // NTP is preferred: it is tried first after Wi-Fi connects, and the GPS then finds the clock already set.
 static bool clkEverSet = false, clkEverNtp = false;
 static uint32_t clkLastSetMs = 0, clkLastNtpMs = 0;
+uint32_t gpsBackCount = 0; // SM0TGY 2.47
+long gpsBackMax = 0;
 bool forkClockDue(uint8_t src)
 {
     if (src == 6)
         return !clkEverNtp || (uint32_t)(millis() - clkLastNtpMs) >= 86400000UL;
+    // SM0TGY 2.47: NTP wins. GPS (and the log paths that use GPS time) set the clock only when NTP
+    // has not done it for 25 h (NTP itself is due after 24 h).
+    if (clkEverNtp && (uint32_t)(millis() - clkLastNtpMs) < 90000000UL)
+        return false;
     return !clkEverSet || (uint32_t)(millis() - clkLastSetMs) >= 86400000UL;
 }
 void forkClockDone(uint8_t src)
@@ -1058,11 +1064,25 @@ time_t setGpsTime()
     return 0;
 }
 
+// SM0TGY 2.47: GPS time is used only when it came with a fix. TinyGPS++ commits the time from every
+// RMC/GGA sentence, fix or not, and stamps it fresh; without a fix the ATGM336H sends an old or
+// free-running time, and the clock was set 23-52 s wrong (2026-12-07, -08). A fix commits time and
+// location from the same sentence, so their ages are equal.
+static bool gpsTimeWithFix()
+{
+    if (!gps.location.isValid() || !gps.time.isValid())
+        return false;
+    uint32_t la = gps.location.age(), ta = gps.time.age();
+    if (la > 1500)
+        return false;
+    return (la > ta ? la - ta : ta - la) < 100;
+}
+
 time_t getGpsTime()
 {
     time_t time;
     tmElements_t timeinfo;
-    if (gps.time.isValid())
+    if (gps.time.isValid() && gpsTimeWithFix())
     {
         timeinfo.Year = (gps.date.year()) - 1970;
         timeinfo.Month = gps.date.month();
@@ -6768,6 +6788,34 @@ void taskGPS(void *pvParameters)
                     if (millis() > gnssTimeInterval) // was inverted: GPS time was never applied
                     {
                         gnssTimeInterval = millis() + 10000;
+                        { // SM0TGY 2.47: count GNSS times that go backwards against millis() (verifies the stale-time explanation)
+                            static time_t prevG = 0;
+                            static uint32_t prevMs = 0;
+                            tmElements_t ti;
+                            ti.Year = gps.date.year() - 1970;
+                            ti.Month = gps.date.month();
+                            ti.Day = gps.date.day();
+                            ti.Hour = gps.time.hour();
+                            ti.Minute = gps.time.minute();
+                            ti.Second = gps.time.second();
+                            time_t g = makeTime(ti);
+                            uint32_t ms = millis() - gps.time.age();
+                            if (gps.date.year() >= 2020)
+                            {
+                                if (prevG)
+                                {
+                                    long d = (long)(g - prevG) - (long)((ms - prevMs) / 1000);
+                                    if (d < -2)
+                                    {
+                                        gpsBackCount++;
+                                        if (-d > gpsBackMax)
+                                            gpsBackMax = -d;
+                                    }
+                                }
+                                prevG = g;
+                                prevMs = ms;
+                            }
+                        }
                         time_t nowTime;
                         time_t timeGps = getGpsTime(); // Local gps time
                         time(&nowTime);              // system clock is UTC
