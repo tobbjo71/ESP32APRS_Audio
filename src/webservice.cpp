@@ -1335,7 +1335,7 @@ char *buildLastHeardJson()
 		char rawCopy[300];
 		if (!getPkgListCopy(i, &pkg, rawCopy, sizeof(rawCopy)))
 			continue;
-		if (pkg.time > 0)
+		if (pkg.time > 0 && !(timeNow > 1700000000 && timeNow - pkg.time > 86400)) // SM0TGY 2.47: older than 24 h not shown
 		{
 			// if (pkg.raw == nullptr || pkg.length == 0)
 			// 	continue;
@@ -1420,7 +1420,9 @@ char *buildLastHeardJson()
 
 					// Append to html
 					
-					snprintf(temp_html, sizeof(temp_html), "{\"time\":\"%s\",", strTime);
+					// SM0TGY 2.47: "old":1 = heard before today (the page shows "yesterday")
+					snprintf(temp_html, sizeof(temp_html), "{\"time\":\"%s\",\"old\":%d,", strTime,
+							 (tmstruct.tm_yday != tmNow.tm_yday || tmstruct.tm_year != tmNow.tm_year) ? 1 : 0);
 					strcat(html, temp_html);
 					char fileImg[64] = "";
 					uint8_t sym = (uint8_t)aprs.symbol[1];

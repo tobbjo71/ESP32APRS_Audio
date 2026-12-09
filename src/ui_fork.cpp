@@ -94,7 +94,7 @@ function lvl(a){var d=parseFloat(a);if(!isFinite(d))return'';var w=Math.max(0,Ma
 function draw(d){d.sort(function(a,b){return tsec(b.time)-tsec(a.time)});
 document.getElementById('hc').textContent=d.length?d.length+(d.length==1?' station':' stations'):'';
 if(!d.length){document.getElementById('hl').innerHTML='<p class="muted">No stations heard yet.</p>';return}
-var h='';d.forEach(function(r){var t=(String(r.time).split(' ')[1]||'').substr(0,5),pos=(r.km>=0)?((r.km<10?r.km.toFixed(1):Math.round(r.km))+' km \u00b7 '+r.brg+'\u00b0 '+CMP[Math.round(r.brg/45)%8]):'no position';
+var h='';d.forEach(function(r){var t=(r.old?'yesterday ':'')+(String(r.time).split(' ')[1]||'').substr(0,5),pos=(r.km>=0)?((r.km<10?r.km.toFixed(1):Math.round(r.km))+' km \u00b7 '+r.brg+'\u00b0 '+CMP[Math.round(r.brg/45)%8]):'no position';
 h+='<div class="card" style="cursor:pointer" onclick="stShow(\''+esc(r.callsign)+'\')"><div class="ic"><img src="/symbols/icons/'+esc(r.icon)+'" alt="" width="24" height="24"></div><div class="b"><div class="r1"><span class="cs mono">'+esc(r.callsign)+'</span><span class="t">'+t+'</span></div><div>'+pos+' \u00b7 '+esc(via(r.path))+'</div><div class="m">'+esc(r.packet)+(r.packet==1?' packet':' packets')+'</div>'+lvl(r.audio)+'</div></div>'});
 document.getElementById('hl').innerHTML=h}
 function load(){fetch('/heard.json').then(function(r){if(r.status==503){setTimeout(load,1500);throw 0}return r.json()}).then(draw).catch(function(){})}
