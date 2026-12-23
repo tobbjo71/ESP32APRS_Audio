@@ -2539,12 +2539,24 @@ int tlmListOld()
     return ret;
 }
 
+// SM0TGY 2.48: exact match (trailing spaces ignored). strstr/strnstr matched prefixes, so SM0TGY-1
+// could update the row of SM0TGY-12 of the same packet type (found 2026-12-23).
+static bool pkgEq(const char *a, const char *b)
+{
+    size_t la = strlen(a), lb = strlen(b);
+    while (la && a[la - 1] == ' ')
+        la--;
+    while (lb && b[lb - 1] == ' ')
+        lb--;
+    return la == lb && strncmp(a, b, la) == 0;
+}
+
 int pkgList_Find(char *call)
 {
     int i;
     for (i = 0; i < PKGLISTSIZE; i++)
     {
-        if (strstr(pkgList[(int)i].calsign, call) != NULL)
+        if (pkgEq(pkgList[(int)i].calsign, call)) // SM0TGY 2.48
             return i;
     }
     return -1;
@@ -2557,7 +2569,7 @@ int pkgList_Find(char *call, uint16_t type)
     {
         if (pkgList[i].type == type)
         {
-            if (strstr(pkgList[i].calsign, call) != NULL)
+            if (pkgEq(pkgList[i].calsign, call))
             {
                 return i;
             }
@@ -2573,9 +2585,9 @@ int pkgList_Find(char *call, char *object, uint16_t type)
     {
         if (pkgList[i].type == type)
         {
-            if (strnstr(pkgList[i].calsign, call, strlen(call)) != NULL)
+            if (pkgEq(pkgList[i].calsign, call))
             {
-                if (strnstr(pkgList[i].object, object, strlen(object)) != NULL)
+                if (pkgEq(pkgList[i].object, object))
                     return i;
             }
         }
