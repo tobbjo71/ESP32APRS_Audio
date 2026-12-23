@@ -1396,9 +1396,13 @@ char *buildLastHeardJson()
 					strncpy(path, pkg.raw + end_ssid + 1, path_len);
 					path[path_len] = '\0';
 				}
-				if (end_ssid < 5)
+				if (end_ssid < 5 || end_ssid > start_info) // SM0TGY 2.48: also when the first comma is in the info field
 					end_ssid = start_info;
-				if ((start_dstssid > start_dst) && (start_dstssid < start_dst + 10))
+				// SM0TGY 2.48: the destination SSID dash must lie before the end of the destination. Without a
+				// path, the first '-' after '>' could be in the info field (Mic-E from the TM-D710, e.g.
+				// "SM0TGY-1>UYPU54:'-6^l..."), the destination became 8 characters, Mic-E parsing failed and
+				// the station vanished from Heard and Map whenever its latest packet had no path (2026-12-23).
+				if ((start_dstssid > start_dst) && (start_dstssid < start_dst + 10) && (start_dstssid < end_ssid))
 				{
 					aprs.dstcall_end_or_ssid = &aprs.data[start_dstssid];
 				}
