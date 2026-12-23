@@ -91,10 +91,10 @@ function tsec(t){var a=String(t).split(' '),b=(a[1]||'0:0:0').split(':');return(
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 function via(p){if(!p)return'';if(p.indexOf('RF: DIRECT')==0)return'direct';if(p.indexOf('DIGI: ')==0)return'via '+p.substr(6);if(p.indexOf('INET:')==0)return'internet';if(p.indexOf('RF: ')==0)return p.substr(4);return p}
 function lvl(a){var d=parseFloat(a);if(!isFinite(d))return'';var w=Math.max(0,Math.min(100,(d+40)/40*100)),c=d>-14?'var(--red)':(d>=-30?'var(--o5)':'var(--och)');return '<div class="lvl"><div><b style="width:'+w+'%;background:'+c+'"></b></div><span>'+d.toFixed(0)+' dBV</span></div>'}
-function draw(d){d.sort(function(a,b){return tsec(b.time)-tsec(a.time)});
+function agoTxt(r){var c=(r.old?'yesterday ':'')+(String(r.time).split(' ')[1]||'').substr(0,5),a=r.ago;if(a==null||a<0)return c;var g;if(a<60)g='just now';else{var m=Math.floor(a/60);if(m<60)g=m+' min ago';else{var h=Math.floor(m/60);m=m%60;g=h+' h'+(m?' '+m+' min':'')+' ago'}}return c+' \u00b7 '+g}function draw(d){d.sort(function(a,b){return tsec(b.time)-tsec(a.time)});
 document.getElementById('hc').textContent=d.length?d.length+(d.length==1?' station':' stations'):'';
 if(!d.length){document.getElementById('hl').innerHTML='<p class="muted">No stations heard yet.</p>';return}
-var h='';d.forEach(function(r){var t=(r.old?'yesterday ':'')+(String(r.time).split(' ')[1]||'').substr(0,5),pos=(r.km>=0)?((r.km<10?r.km.toFixed(1):Math.round(r.km))+' km \u00b7 '+r.brg+'\u00b0 '+CMP[Math.round(r.brg/45)%8]):'no position';
+var h='';d.forEach(function(r){var t=agoTxt(r),pos=(r.km>=0)?((r.km<10?r.km.toFixed(1):Math.round(r.km))+' km \u00b7 '+r.brg+'\u00b0 '+CMP[Math.round(r.brg/45)%8]):'no position';
 h+='<div class="card" style="cursor:pointer" onclick="stShow(\''+esc(r.callsign)+'\')"><div class="ic"><img src="/symbols/icons/'+esc(r.icon)+'" alt="" width="24" height="24"></div><div class="b"><div class="r1"><span class="cs mono">'+esc(r.callsign)+'</span><span class="t">'+t+'</span></div><div>'+pos+' \u00b7 '+esc(via(r.path))+'</div><div class="m">'+esc(r.packet)+(r.packet==1?' packet':' packets')+'</div>'+lvl(r.audio)+'</div></div>'});
 document.getElementById('hl').innerHTML=h}
 function load(){fetch('/heard.json').then(function(r){if(r.status==503){setTimeout(load,1500);throw 0}return r.json()}).then(draw).catch(function(){})}

@@ -1432,8 +1432,10 @@ char *buildLastHeardJson()
 					// Append to html
 					
 					// SM0TGY 2.47: "old":1 = heard before today (the page shows "yesterday")
-					snprintf(temp_html, sizeof(temp_html), "{\"time\":\"%s\",\"old\":%d,", strTime,
-							 (tmstruct.tm_yday != tmNow.tm_yday || tmstruct.tm_year != tmNow.tm_year) ? 1 : 0);
+					// SM0TGY 2.49: "ago" = seconds since heard, by the tracker's clock (-1 when the clock is not set)
+					snprintf(temp_html, sizeof(temp_html), "{\"time\":\"%s\",\"old\":%d,\"ago\":%ld,", strTime,
+							 (tmstruct.tm_yday != tmNow.tm_yday || tmstruct.tm_year != tmNow.tm_year) ? 1 : 0,
+							 (timeNow > 1700000000 && timeNow >= pkg.time) ? (long)(timeNow - pkg.time) : -1L);
 					strcat(html, temp_html);
 					char fileImg[64] = "";
 					uint8_t sym = (uint8_t)aprs.symbol[1];
