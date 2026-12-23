@@ -4756,6 +4756,7 @@ void handle_mod(AsyncWebServerRequest *request)
 		strcat(html, "$('form').submit(function (e) {\n");
 		strcat(html, "e.preventDefault();\n");
 		strcat(html, "var data = new FormData(e.currentTarget);\n");
+		strcat(html, "var fid = e.currentTarget.id || '';\n"); // SM0TGY 2.48: own forms get their own message
 		strcat(html, "if(e.currentTarget.id===\"formUART0\") document.getElementById(\"submitURAT0\").disabled=true;\n");
 		strcat(html, "if(e.currentTarget.id===\"formUART1\") document.getElementById(\"submitURAT1\").disabled=true;\n");
 		strcat(html, "if(e.currentTarget.id===\"formUART1\") document.getElementById(\"submitURAT1\").disabled=true;\n");
@@ -4778,7 +4779,11 @@ void handle_mod(AsyncWebServerRequest *request)
 		strcat(html, "contentType: false,\n");
 		strcat(html, "processData: false,\n");
 		strcat(html, "success: function (data) {\n");
-		strcat(html, "alert(\"Submited Successfully\\nRequire hardware RESET!\");\n");
+		// SM0TGY 2.48: Upload now, the diagnostic-log and the NMEA-output settings need no reset
+		// (Tobias 2026-12-23: "Upload now" said "Require hardware RESET!")
+		strcat(html, "if(fid==='fromLOGNOW') alert(String(data));\n");
+		strcat(html, "else if(fid==='fromLOGUP'||fid==='fromNMEAOUT') alert('Saved - takes effect at once, no restart needed.');\n");
+		strcat(html, "else alert(\"Submited Successfully\\nRequire hardware RESET!\");\n");
 		strcat(html, "},\n");
 		strcat(html, "error: function (data) {\n");
 		strcat(html, "alert(\"An error occurred.\");\n");
