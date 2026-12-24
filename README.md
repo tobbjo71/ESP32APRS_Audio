@@ -1,228 +1,175 @@
-## Arduino core for the ESP32, ESP32-C3, ESP32-C6 and ESP32-S3
+# APRS Interface V1 – ESP32 APRS tracker for a radio's data port
 
-# ESP32APRS Audio(Speaker/Mic) Project
+A stand-alone APRS station for an ordinary FM radio with a 6-pin mini-DIN **DATA** port
+(built for the Kenwood TM-V71E; also run with an Icom IC-2SE through a TRRS adapter):
+GNSS tracker, digipeater and message terminal at 1200 baud, on an ESP32 with its own
+small interface board.
 
-ESP32APRS Audio is a Internet Gateway(IGate)/Digital Repeater(DiGi)/Tracker/Weather(WX)/Telemetry(TLM) with AFSK/GFSK TNC Built in that is implemented for Espressif ESP32 processor.
- 
+**Principle:** all APRS work happens in the tracker. Phones and tablets only *show* it –
+through the tracker's own web interface or an app over Bluetooth LE. No PC, no external
+TNC and no cloud service is needed to run it.
 
-## Feature
+> This is a fork of [nakhonthai/ESP32APRS_Audio](https://github.com/nakhonthai/ESP32APRS_Audio)
+> by Somkiat Nakhonthai (HS5TQA), GPLv3. The original README is kept as
+> [README_upstream.md](README_upstream.md). Branch **`v2-psram`** is the active one.
 
-* Supported hardware: ESP32DR Simple,ESP32DR,D.I.Y Other
-* Supported RF Module: SA8x8/FRS VHF/UHF/350 model
-* Support APRS internet gateway (IGATE)
-* Support APRS digital repeater (DIGI)
-* Support APRS tracker (TRACKER)
-* Support APRS Weather (WX)
-* Support APRS telemetry (TLM)
-* Support APRS Message (MSG)
-* Support GNSS External mod select UART0-2 and TCP Client
-* Support TNC External mod select UART0-2 and Yaesu packet
-* Support APRS IGATE/DIGI/WX/Telemetry with fix position for move position from GNSS
-* Using ESP-Arduino development on Visual studio code + Platform IO
-* Implementing software modem, decoding and encoding
-* Support monitor display information and statistices
-* Support Wi-Fi multi station or WiFi Access point
-* support Web Service config and control system
-* support filter packet rx/tx on igate,digi,display
-* support audio filter BPF,HPF
-* support VPN wireguard
-* support global time zone
-* support web service auth login
-* support BLUETOOTH SPP/BLE
-* support PPPoS (PPP Over Serial GSM network)
-* support MQTT
-* support AT-Command config/ctl by channel UART,MSG,Bluetooth
-* support Automatic REBOOT by interval time
-* display received and transmit packet on the LED and display OLED or led color strip
-* Multiple modems: credit coding from project [vp-digi](https://github.com/sq8vps/vp-digi)
-  * 1200bps AFSK Bell 202 1200/2200Hz (VHF standard)
-  * 300bps AFSK Bell 103 1600/1800Hz (HF standard)
-  * 9600bps GFSK G3RUH (For ESP32-S3)
-  * 1200bps AFSK V.23
-* Analog-digital busy channel detection (data carrier detection)
-* AX.25 coder/decoder
-* FX.25 (AX.25 with error correction) coder/decoder, fully compatible with [Direwolf](https://github.com/wb2osz/direwolf) and [UZ7HO Soundmodem](http://uz7.ho.ua/packetradio.htm)
+📄 One-page overview (Swedish, PDF): [docs/APRS_Interface_V1_onepager.pdf](docs/APRS_Interface_V1_onepager.pdf)
 
-## Hardware screen short
-![esp32c3aprs_radio](image/ESP32C3APRS_Radio.jpg) ![esp32c3aprs_oled](image/ESP32C3APRS_OLED.jpg)
-![esp32dr_simple](image/ESP32DR_Simple_Test.png) ![esp32dr_sa868](image/ESP32DR_SA868_2.png)
-![esp32dr_sa868_pcb](doc/ESP32DR_SA868/ESP32DR_SA868_Block.png)
+---
 
-## Hardware mod
-![esp32dr_sql](image/ESP32IGate_SQL.jpg) 
+## Status (December 2026, firmware 2.49)
 
-## Web service screen short
-![ESP32S3_CDTest](image/ESP32S3_CDTest.png) ![screen_dashboard](image/ESP32IGate_Screen_dashboard.png) ![screen_igate](image/ESP32IGate_Screen_igate.png) \
-![screen_mod](image/ESP32IGate_Screen_mod.png)
+- Running as a fixed station since 2026-12-23 (IC-2SE, rubber duck in a window), digipeated
+  by a TM-D710 with its built-in TNC.
+- Verified on hardware: GNSS fix and beacons, RX decoding, digipeat via another station,
+  messages with ACK (against APRSIS32), BLE to **APRS Mobile** (iOS), OTA update from GitHub.
+- Longest run without restart: 66 h on 2.46.
+- Not yet tested: the TM-V71E itself, and the tracker's own digipeater on a live network.
 
-## ESP32DR_SA868
-Share project [here](https://oshwlab.com/APRSTH/esp32sa818) \
-Schematic [here](doc/ESP32DR_SA868/ESP32DR_SA868_sch.pdf) \
-PCB Gerber [hare](doc/ESP32DR_SA868/ESP32DR_SA868_Gerber.zip)
+## Hardware (board r0.3)
 
-## ESP32DR Simple
+| Part | Details |
+|---|---|
+| MCU | ESP32-DevKitC-VE (WROVER-E: 2 × 240 MHz, 8 MB flash, 8 MB PSRAM), socketed |
+| GNSS | ATGM336H-5N31 (GPS + BeiDou), UART1 9600 8N1, SMA antenna |
+| RX audio | radio PR1 (pin 5) → audio transformer → RV2 (level) → ADC **GPIO36** |
+| TX audio | internal DAC **GPIO26** → RV1 (level) → transformer → PKD (pin 1) |
+| PTT | **GPIO32**, active high → optocoupler LTV-357T → PKS (pin 3) |
+| GNSS UART | RX GPIO18, TX GPIO19 |
+| Isolation | radio ground galvanically separated (SM-LP-5001E transformers, 0 Ω bypass option) |
+| PCB | 82 × 70 mm, 2 layers, single-sided SMD, assembled by JLCPCB, four M3 holes |
 
-![esp32dr_simple_3d](image/ESP32DR_Simple_Model.png)
+**Radio connector:** footprint for a mini-DIN-6 (J4, checked against the Same Sky datasheet).
+On r0.3 a panel-mounted TRRS jack is wired to the J4 pads in Digirig order
+(T = RX audio, R1 = TX audio, R2 = PTT, S = ground), so a Digirig cable fits.
 
-ESP32DR Simple Circut is small interface board for connecting to a transceiver.
+Practical notes from bring-up:
 
-* PCB size is 64x58mm
-* PCB Single size
-* RJ11 6 Pin out to Radio
+- **Measure your cable.** A home-made adapter turned out mirrored (pins 1↔2, 3↔4, 5↔6).
+- RX level: good between −30 and −15 dBV; the ADC clips at about −13 dBV.
+- TX level (RV1) was set with an SDR, using the Bessel null of the carrier.
+- Keep the antenna away from the board – 15 cm gave corrupted reception, 50 cm was fine.
 
-### Fix Audio input/output port
-|ESP32 Core|ADC(Speaker)|DAC(Mic)|
-|---|:---:|---|
-|ESP32|GPIO36|GPIO26|
-|ESP32-C3|GPIO0|GPIO1|
-|ESP32-S3|GPIO1|GPIO2|
+Board files (KiCad, Gerber, BOM, CPL) are not in this repository; ask SM0TGY.
 
-### Schematic
-[![ESP32C3APRS](image/Schematic_ESPC3_APRS.png)](image/Schematic_ESPC3_APRS.png)
+## Firmware – what this fork adds
 
-[![ESP32DR_Simple](image/ESP32DR_SimpleCircuit.png)](image/ESP32DR_SimpleCircuit.png)
+**Platform.** Arduino core 3.1.3 as a component of **ESP-IDF 5.3.2** (pioarduino hybrid
+build). ESP-IDF is rebuilt with its own `custom_sdkconfig`: Wi-Fi/lwIP and mbedTLS buffers
+in PSRAM, `malloc` above 1 kB to PSRAM, the modem's audio buffers explicitly in internal
+RAM. Measured on v2.0: 82 kB free internal heap with Wi-Fi + BLE + web running (1.x: 58–60 kB).
 
-### CAD data
- 
-The gerber data is [here](doc/Gerber_ESP32DR_Simple.zip)
+**Modem.** AFSK 1200 (Bell 202) and AX.25/HDLC from the upstream code (credit
+[vp-digi](https://github.com/sq8vps/vp-digi)). Audio now runs over **I2S0 DMA**: TX through
+the DAC at 38 400 samples/s, RX via `adc_continuous` at 28 800 → 9 600 samples/s.
 
-The PCB film positive is [here](doc/PCB_Bottom.pdf)
+- The ADC/DAC interrupts must be IRAM-safe (`CONFIG_ADC_CONTINUOUS_ISR_IRAM_SAFE`,
+  `CONFIG_DAC_ISR_IRAM_SAFE`), or the board crashes on every flash write (OTA, config save).
+  Each build is checked in the ELF before release.
+- The ESP32's I2S ADC delivers samples **swapped in pairs**. The fix is in `s_conv_done_cb`.
+  It was found by recording the RX audio to WAV and running Direwolf's `atest` on it.
 
-The PCB film negative is [here](doc/PCB_Bottom_Invert.pdf)
+**APRS.**
 
-The PCB Layout is [here](doc/PCB_Layout.pdf)
+- Mic-E beacon, SmartBeacon or fixed interval.
+- New-N digipeater: fill-in, max WIDEn-N, trap, loop protection, 30 s duplicate filter, DCD.
+- Messages with ACK and reply-ack.
+- APRS-IS client with a range filter that follows the GPS position. The IGate is off by default.
+- One callsign for the whole station.
 
-The ESP32DR_Simple Schematic PDF is [here](doc/ESP32DR_Simple_Schematic.pdf)
+**Clock.** NTP when a network is available. GPS time is used only with a fresh fix, because
+the ATGM336H can repeat a frozen time in its NMEA output; this gave a clock error of −23 s.
 
-The ESP32C3APRS Schematic PDF is [here](doc/Schematic_ESPC3_APRS.pdf)
+**Bluetooth LE.**
 
-### BOM list  
+- KISS according to the
+  [KISS-over-BLE spec](https://github.com/hessu/aprs-specs/blob/master/AX25-KISS-BLE.md), the same
+  protocol as Mobilinkd TNC3/TNC4.
+- Runs on NimBLE, with the host memory in PSRAM.
+- One-way by default: the app shows what the tracker hears and sends, and cannot transmit.
+- Tested with APRS Mobile (iOS).
+- Classic SPP for APRSdroid needs a separate build (`esp32-devkitc-ve-bt`), because the two
+  Bluetooth stacks cannot coexist.
+- 2.49 fixed an upstream bug: heard packets went to the app as empty KISS frames
+  (`kiss_wrapper(pkg)` read a buffer that nothing filled).
 
-|Reference|Value|Description|
-|---|:---:|---|
-|U1|ESP32 DEVKIT|DOIT ESP32 DEVKIT (โมดูล ESP32)|
-|RP2|1K|VR 3362W (R ปรับค่าเสียงออก)|
-|RP1|10K|VR 3362W (R ปรับค่าเสียงเข้า)|
-|RJ11|RJ11-6P6C|แจ๊คโมดูล RJ11 แบบ 6ขา|
-|R13,R12,R11,R5,R3,R9|1K|R 1K 1/4W (ค่าสี: น้ำตาล ดำ แดง)|
-|R7,R18,R19|100R|R 100R  1/4W (ค่าสี: น้ำตาล ดำ ดำ)|
-|R6,R2,R1|10K|R 10k  1/4W  (ค่าสี: น้ำตาล ดำ ส้ม)|
-|R4|3K|R 3k 1/4W (ค่าสี: ส้ม ดำ แดง)|
-|R10|33K|R 33K 1/4W (ค่าสี: ส้ม ส้ม ส้ม)|
-|Q1|2N3904|ทรานซิสเตอร์ NPN (TO-92)|
-|LED3|LED 3.5mm|สีเหลือง แสดงส่งสัญญาณ TX|
-|LED2|LED 3.5mm|สีเขียว แสดงรับสัญญาณ RX|
-|LED1|LED 3.5mm|สีแดง แสดงไฟเข้าทำงาน|
-|L1|L or JMP|L Isolate or Jumper|
-|C11|100uF/6.3V|ตัวเก็บประจุแบบอิเล็กโทรไลติก|
-|C4,C5|100nF|ตัวเก็บประจุแบบเซรามิกมัลติเลเยอร์|
-|C6|470uF/10V|ตัวเก็บประจุแบบอิเล็กโทรไลติก|
-|C1,C3,C10|100nF หรือ 0.1uF|ตัวเก็บประจุแบบโพลีโพรไพลีน|
-|C2|10nF หรือ 0.01uF|ตัวเก็บประจุแบบโพลีโพรไพลีน|
-|D2,D1|1N4148|ไดโอด หรือใช้ C 0.01uF แทนได้|
+**Web interface.**
 
-*R18 and R19 ไม่ใส่ก็ได้.  
-*D2,D1 เปลี่ยนเป็นตัวเก็บประจุแบบเซรามิกมัลติเลเยอร์ค่า 10nF แทนได้ 
-*หากใช้ต่อกับวิทยุรับส่งเข้าขาไมค์นอก ให้เปลี่ยน R4 เป็น 100K
+- New mobile-first UI in `src/ui_fork.cpp`: Heard (with age), an offline radar map, Packets
+  (RX + TX, last 60 min), Messages, and the settings pages.
+- Live updates over WebSocket and SSE.
+- Hardened after crashes with several clients:
+  - a lock around the server's shared client list,
+  - at most 2 devices per IP (a busy page for the rest),
+  - TCP keepalive against sleeping clients.
 
-จัดซื้อชุดคิทผ่าน Shopee ได้ที่ [คลิ๊ก](https://shopee.co.th/product/45191268/13373396785)
+**Radio diagnostics in the browser.**
 
-The Howto DIY is [here](doc/ESP32DR_DIY-Thai.pdf)
+- Audio level in dBV for each packet.
+- Test tones (1200/2200 Hz) with PTT.
+- HDLC flag and CRC counters.
+- RX recorder: a 6 s ring buffer in PSRAM that freezes after a frame, downloadable as WAV.
 
-### Mounting drawing
+**Update from GitHub.**
 
-![mounting](image/ESP32DR_SimpleLayout.png)
+- The tracker reads a manifest (version, size, md5) from branch `fw-ota`.
+- TLS is checked against root certificates embedded in flash, because mbedTLS allocations
+  had to be moved to PSRAM.
+- 8 MB layout with 2 × 3 MB OTA slots.
 
-### Transceiver connection
+**Run-time diagnostics.**
 
-Solder jumper is needed depending on a transceiver.
+- `/diag` shows heap, the smallest free block, task stacks, TCP state, GPS age, the clock
+  source and the last core dump.
+- Log lines can be uploaded as JSON to a GitHub repository.
+- Crashes are decoded with `addr2line` against the ELF kept for each version.
 
-![ESP32DR_Pinout](image/RJ12Pinout.png)
+**Removed for size** (`FORK_SLIM`): PPPoS, sensors, WX, telemetry, VPN and the RF-module pages.
 
-|Manufacture|RJ11-1 (+VIN)|RJ11-2 (SPK)|RJ11-3 (PTT)|RJ11-4 (GND)|RJ11-5 (MIC)|RJ11-6 (SQL)|
-|---|---|---|---|---|---|---|
-|Alinco DR-135(DB9)|-|2|7|5|9|1|
-|IC2200(RJ45)|-|SP|4|5|6|-|
-|FT-2800(RJ11)|-|SP|1|3|2|-|
-|HT Mic Cable|-|SPK|PTT|GND|MIC|-|
+## Builds
 
-for Alinco DR-135(DB9)
+| PlatformIO env | Bluetooth | Flash layout | Use |
+|---|---|---|---|
+| `esp32-devkitc-ve-ble-v2` | BLE (KISS) | 8 MB, 2 × 3 MB OTA | **main build**, iOS apps |
+| `esp32-devkitc-ve-ble` | BLE | 8 MB | 1.x line (older) |
+| `esp32-devkitc-ve-bt` | classic SPP | 8 MB | APRSdroid (Android) |
+| `esp32-nodisp` | none | 4 MB | upstream layout, OTA from original firmware |
 
-![Alinco](image/ESP32DR_DR135.png)
+Ready-made binaries are on branch [`fw-ota`](https://github.com/tobbjo71/ESP32APRS_Audio/tree/fw-ota):
 
-for ICOM IC2200(RJ45)
+- `*_usb_0x0.bin`: the whole image, flashed at **0x0** over USB. Use it the first time, because
+  the partition table differs from upstream.
+- `*_ota.bin`: for later updates, via **About → Update from GitHub** or file upload in the web UI.
 
-![IC2200](image/ESP32DR_IC2200.png)
+## Getting started
 
-for Yaesu FT-2800(RJ11)
+1. Flash `*_usb_0x0.bin` at 0x0, for example with Espressif's Flash Download Tool or
+   `esptool.py write_flash 0x0 file.bin`.
+2. Connect to the tracker's own Wi-Fi access point and open http://192.168.4.1.
+3. **Before you transmit, set your own callsign and position on the Tracker page.**
+   The compiled-in defaults (see `include/config.h`) are the author's.
+4. Change the web and AP passwords. The built-in defaults are public in `include/config.h`.
+5. Choose the radio's DATA band. Set the RX level with RV2: watch the level meter under
+   **More → Radio setup**. Then set the TX level with RV1.
 
-![FT2800](image/ESP32DR_FT2800.png)
+## Building from source
 
-for Handheld
+```
+git clone -b v2-psram https://github.com/tobbjo71/ESP32APRS_Audio
+cd ESP32APRS_Audio
+pio run -e esp32-devkitc-ve-ble-v2
+```
 
-![Handheld](image/ESP32DR_HT.png)
+- The first build compiles ESP-IDF, which takes roughly 10 minutes.
+- Your own default Wi-Fi and login values go in `include/local_secrets.h`. The file is
+  gitignored, and `config.h` picks it up if it exists.
+- Version: `FORK_VERSION` in `include/config.h`. Each released number is one build.
 
-![HT-RX](image/ESP32DR_RxOnly.png)
+## Credits and licence
 
+- Firmware: Somkiat Nakhonthai (HS5TQA) and contributors – ESP32APRS_Audio. Modem code
+  after [vp-digi](https://github.com/sq8vps/vp-digi) by SQ8VPS.
+- Fork, board and changes: Tobias, SM0TGY.
+- Licence: **GPLv3** (see [LICENSE](LICENSE)). Author headers in the source files are kept.
 
-## ESP32APRS_Audio firmware installation (do it first time, next time via the web browser)
-- 1.Connect the USB cable to the ESP32 Module.
-- 2.Download firmware and open the program ESP32 DOWNLOAD TOOL, set it in the firmware upload program, set the firmware to ESP32_Vxx.bin, location 0x10000 and partitions.bin at 0x8000 and bootloader.bin at 0x1000 and boot.bin at 0xe000, if not loaded, connect GPIO0 cable to GND, press START button finished, press power button or reset (red) again.
-- 3.Then go to WiFi AP SSID: ESP32APRS_Audio and open a browser to the website. http://192.168.4.1 password: aprsthnetwork Can be fixed Or turn on your Wi-Fi router.
-- 4.Push **BOOT** button long >100ms to TX Position and >10Sec to Factory Default
-
-![ESP32Tool](image/ESP32Tool.png)
-
-## ESP32 Flash Download Tools
-https://www.espressif.com/en/support/download/other-tools
-
-
-## PlatformIO Quick Start
-
-1. Install [Visual Studio Code](https://code.visualstudio.com/) and [Python](https://www.python.org/)
-2. Search for the `PlatformIO` plugin in the `VisualStudioCode` extension and install it.
-3. After the installation is complete, you need to restart `VisualStudioCode`
-4. After restarting `VisualStudioCode`, select `File` in the upper left corner of `VisualStudioCode` -> `Open Folder` -> select the `ESP32APRS` directory
-5. Click on the `platformio.ini` file, and in the `platformio` column, cancel the sample line that needs to be used, please make sure that only one line is valid
-6. Click the (✔) symbol in the lower left corner to compile
-7. Connect the board to the computer USB
-8. Click (→) to upload firmware and reboot again
-9. After reboot display monitor and reconfig
-
-## APRS Server service
-
-- APRS SERVER of T2THAI at [aprs.dprns.com:14580](http://aprs.dprns.com:14501), CBAPRS at [aprs.dprns.com:24580](http://aprs.dprns.com:24501)
-- APRS SERVER of T2THAI ampr host at [aprs.hs5tqa.ampr.org:14580](http://aprs.hs5tqa.ampr.org:14501)
-- APRS MAP SERVICE [http://aprs.dprns.com](http://aprs.dprns.com)
-
-## Developer/Support Information
-
-- Author:	Mr.Somkiat Nakhonthai
-- Callsign:	HS5TQA,Atten,Nakhonthai
-- Country:	Bangkok,Thailand
-- Github:	[https://github.com/nakhonthai](https://github.com/nakhonthai)
-- Youtube:	[https://www.youtube.com/@HS5TQA](https://www.youtube.com/@HS5TQA)
-- TikTok:   [https://www.tiktok.com/@hs5tqa](https://www.tiktok.com/@hs5tqa)
-- Facebook:	[https://www.facebook.com/atten](https://www.facebook.com/atten)
-- Telegram: [https://t.me/APRSTH](https://t.me/APRSTH)
-- TelegramID: @HS5TQA
-- WeChatID: HS5TQA
-
-## Donate
-
-To support the development of ESP32APRS you can make us a donation using [github sponsors](https://github.com/sponsors/nakhonthai). \
-If you want to donate some hardware to facilitate APRS porting and development, [contact us](https://www.facebook.com/atten). \
-<a href="https://www.paypal.me/0hs5tqa0"><img src="https://github.com/nakhonthai/ESP32IGate/raw/master/blue.svg" height="40"></a> 
-
-
-## ESP32 Flash Download Tools
-https://www.espressif.com/en/support/download/other-tools
-
-## Credits & Reference
-
-- ESP32TNC project by amedes [ESP32TNC](https://github.com/amedes/ESP32TNC)
-- APRS Library by markqvist [LibAPRS](https://github.com/markqvist/LibAPRS)
-- vp-digi project by sq8vps [vp-digi](https://github.com/sq8vps/vp-digi)
-
-## HITH
-This project implement by APRS text (TNC2 Raw) only,It not support null string(0x00) in the package.
+73 de SM0TGY
