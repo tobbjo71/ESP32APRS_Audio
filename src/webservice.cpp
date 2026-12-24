@@ -272,18 +272,6 @@ void notFound(AsyncWebServerRequest *request)
 	request->send(404, "text/plain", "Not found");
 }
 
-void handle_logout(AsyncWebServerRequest *request)
-{
-	char *webString = allocateStringMemory(64); // Small buffer for "Log out"
-	if (!webString)
-	{
-		return; // Memory allocation failed
-	}
-	strcpy(webString, "Log out");
-	request->send(200, "text/html", webString);
-	free(webString); // Free the allocated memory
-}
-
 // SM0TGY v1.22: main page is the mobile shell in ui_fork.cpp (served from flash, no heap buffer).
 extern void handle_ui_shell(AsyncWebServerRequest *request);
 extern void uiForkRoutes(AsyncWebServer &srv);
@@ -13000,8 +12988,8 @@ void webService()
 	// SM0TGY 2.8: /symbol removed - old upstream page that no menu reaches
 	// async_server.on("/symbol2", HTTP_GET | HTTP_POST, [](AsyncWebServerRequest *request)
 	// 				{ handle_symbol2(request); });
-	async_server.on("/logout", HTTP_GET, [](AsyncWebServerRequest *request)
-					{ handle_logout(request); });
+	// SM0TGY 2.50: /logout removed (Tobias 2026-12-24). It only answered "Log out" with 200 and did not
+	// log out; no menu led to it. Basic auth has no reliable logout.
 	async_server.on("/diag", HTTP_GET, [](AsyncWebServerRequest *request)
 					{ handle_diag(request); });
 	async_server.on("/symbols/icons", HTTP_GET, [](AsyncWebServerRequest *request)
