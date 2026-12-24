@@ -7836,8 +7836,11 @@ void taskAPRS(void *pvParameters)
                         }
                         else if (config.bt_mode == 2)
                         { // KISS
-                            uint8_t pkg[500];
-                            int sz = kiss_wrapper(pkg);
+                            // SM0TGY 2.49: wrap the received frame itself. kiss_wrapper(pkg) reads
+                            // ctxbuffer/ctxbufflen, which nothing sets, so every heard packet went to the
+                            // app as an empty KISS frame (only own TX reached APRS Mobile, via btSendOwnTx).
+                            static uint8_t pkg[2 * AX25_FRAME_MAX_SIZE + 3];
+                            int sz = kiss_wrapper(pkg, buf, size);
 #if !BT_USE_BLE
                             SerialBT.write(pkg, sz);
 #else
