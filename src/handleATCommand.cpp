@@ -1,3 +1,4 @@
+#include "forktime.h" // SM0TGY 2.50
 #include <Arduino.h>
 #include "handleATCommand.h"
 #include "config.h"
@@ -167,10 +168,7 @@ String handleATCommand(String cmd)
         timeinfo.Minute = ii;
         timeinfo.Second = ss;
         time_t timeStamp = makeTime(timeinfo);
-        time_t rtc = timeStamp - (time_t)(tzOffsetNow() * 3600);
-        timeval tv = {rtc, 0};
-        timezone tz = {(0) + DST_MN, 0};
-        settimeofday(&tv, &tz);
+        forkClockManual(forkUtcFromLocal(timeStamp, tzOffsetNow())); // SM0TGY 2.50
         log_d("Set Time: %s", strTime);
         return "Set Time: " + String(strTime);
     }

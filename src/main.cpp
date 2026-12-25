@@ -8,6 +8,7 @@
 */
 
 #include "esp_sntp.h" // SM0TGY 2.35
+#include "forktime.h" // SM0TGY 2.50
 #include <Arduino.h>
 #include <AsyncTCP.h>
 #include <esp_task_wdt.h>
@@ -982,57 +983,13 @@ String deg2lon(double deg)
     return String(dmm);
 }
 
-// SM0TGY 2.33: record every time the system clock is set (shown on /diag). Sources:
-// 1-4 = log functions (tracker, IGate, digi, WX), 5 = periodic GPS sync.
-volatile uint32_t clkSetCount = 0, clkSetLastUp = 0;
-volatile int32_t clkSetLastDelta = 0, clkSetMaxDelta = 0;
-volatile uint8_t clkSetLastSrc = 0;
 // SM0TGY 2.37: NMEA output for chart plotters (src/nmea_out.cpp)
 void nmeaOutBegin();
 void forkLogBegin();
 void nmeaOutGps(const char *line, size_t len);
 
-void forkClockNoteDelta(int32_t d, uint8_t src)
-{
-    clkSetCount++;
-    clkSetLastDelta = d;
-    if (abs(d) > abs(clkSetMaxDelta))
-        clkSetMaxDelta = d;
-    clkSetLastSrc = src;
-    clkSetLastUp = millis() / 1000;
-}
-void forkClockNote(time_t newUtc, uint8_t src)
-{
-    forkClockNoteDelta((int32_t)(newUtc - time(NULL)), src);
-}
-
-// SM0TGY 2.35 (Tobias 2026-10-28: set the clock once per day, not every 10 s).
-// GPS (src 1-5) may set the clock only if nothing has set it within 24 h; NTP (src 6) once per 24 h.
-// NTP is preferred: it is tried first after Wi-Fi connects, and the GPS then finds the clock already set.
-static bool clkEverSet = false, clkEverNtp = false;
-static uint32_t clkLastSetMs = 0, clkLastNtpMs = 0;
 uint32_t gpsBackCount = 0; // SM0TGY 2.47
 long gpsBackMax = 0;
-bool forkClockDue(uint8_t src)
-{
-    if (src == 6)
-        return !clkEverNtp || (uint32_t)(millis() - clkLastNtpMs) >= 86400000UL;
-    // SM0TGY 2.47: NTP wins. GPS (and the log paths that use GPS time) set the clock only when NTP
-    // has not done it for 25 h (NTP itself is due after 24 h).
-    if (clkEverNtp && (uint32_t)(millis() - clkLastNtpMs) < 90000000UL)
-        return false;
-    return !clkEverSet || (uint32_t)(millis() - clkLastSetMs) >= 86400000UL;
-}
-void forkClockDone(uint8_t src)
-{
-    clkEverSet = true;
-    clkLastSetMs = millis();
-    if (src == 6)
-    {
-        clkEverNtp = true;
-        clkLastNtpMs = clkLastSetMs;
-    }
-}
 
 // SM0TGY 2.33: "Send beacon now" from the web pages; handled by taskAPRS when the tracker is on
 bool forkBeaconNow()
@@ -1041,65 +998,6 @@ bool forkBeaconNow()
         return false;
     EVENT_TX_POSITION = 10;
     return true;
-}
-
-time_t setGpsTime()
-{
-    time_t time;
-    tmElements_t timeinfo;
-    if (gps.time.isValid())
-    {
-        timeinfo.Year = (gps.date.year()) - 1970;
-        timeinfo.Month = gps.date.month();
-        timeinfo.Day = gps.date.day();
-        timeinfo.Hour = gps.time.hour();
-        timeinfo.Minute = gps.time.minute();
-        timeinfo.Second = gps.time.second();
-        time_t timeStamp = makeTime(timeinfo);
-        time = timeStamp + tzOffsetNow() * SECS_PER_HOUR;
-        setTime(time);
-        // setTime(timeinfo.Hour,timeinfo.Minute,timeinfo.Second,timeinfo.Day, timeinfo.Month, timeinfo.Year);
-        return time;
-    }
-    return 0;
-}
-
-// SM0TGY 2.47: GPS time is used only when it came with a fix. TinyGPS++ commits the time from every
-// RMC/GGA sentence, fix or not, and stamps it fresh; without a fix the ATGM336H sends an old or
-// free-running time, and the clock was set 23-52 s wrong (2026-12-07, -08). A fix commits time and
-// location from the same sentence, so their ages are equal.
-static bool gpsTimeWithFix()
-{
-    if (!gps.location.isValid() || !gps.time.isValid())
-        return false;
-    uint32_t la = gps.location.age(), ta = gps.time.age();
-    if (la > 1500)
-        return false;
-    return (la > ta ? la - ta : ta - la) < 100;
-}
-
-time_t getGpsTime()
-{
-    time_t time;
-    tmElements_t timeinfo;
-    if (gps.time.isValid() && gpsTimeWithFix())
-    {
-        timeinfo.Year = (gps.date.year()) - 1970;
-        timeinfo.Month = gps.date.month();
-        timeinfo.Day = gps.date.day();
-        timeinfo.Hour = gps.time.hour();
-        timeinfo.Minute = gps.time.minute();
-        timeinfo.Second = gps.time.second();
-        time_t timeStamp = makeTime(timeinfo);
-        // SM0TGY 2.25: the parsed GPS time is as old as the last RMC/GGA sentence; add that age,
-        // otherwise every sync set the clock back by up to several seconds.
-        uint32_t age = gps.time.age();
-        if (age < 60000)
-            timeStamp += (age + 500) / 1000;
-        time = timeStamp + tzOffsetNow() * SECS_PER_HOUR;
-        return time;
-    }
-    return 0;
 }
 
 // SM0TGY 2.40: GPS time (UTC, incl. its age) minus the system clock, for the diagnostic log.
@@ -1189,20 +1087,8 @@ void logTracker(double lat, double lon, double speed, double course)
 
     if (gps.time.isValid())
     {
-        time_t timeGps = getGpsTime(); // Local gps time
+        forkClockFromGps(1); // SM0TGY 2.50
         time(&nowTime);
-        int tdiff = abs((long)((timeGps - (time_t)(tzOffsetNow() * SECS_PER_HOUR)) - nowTime)); // SM0TGY 2.25: timeGps is local, nowTime UTC (was always ~1 h apart, so the clock was reset on every log line)
-        if (timeGps > 1700000000 && tdiff > 2 && forkClockDue(1)) // SM0TGY 2.35: once per 24 h
-        {
-            nowTime = timeGps;
-            setTime(nowTime);
-            time_t rtc = nowTime - (time_t)(tzOffsetNow() * (float)SECS_PER_HOUR);
-            timeval tv = {rtc, 0};
-            timezone tz = {(int)(tzOffsetNow() * (float)SECS_PER_HOUR), 0};
-            forkClockNote(tv.tv_sec, 1); // SM0TGY 2.33: clock diagnostics
-            forkClockDone(1);
-            settimeofday(&tv, &tz);
-        }
     }
     else
     {
@@ -1332,20 +1218,8 @@ void logIGate(double lat, double lon, double speed, double course)
 
     if (gps.time.isValid())
     {
-        time_t timeGps = getGpsTime(); // Local gps time
+        forkClockFromGps(2); // SM0TGY 2.50
         time(&nowTime);
-        int tdiff = abs((long)((timeGps - (time_t)(tzOffsetNow() * SECS_PER_HOUR)) - nowTime)); // SM0TGY 2.25: timeGps is local, nowTime UTC (was always ~1 h apart, so the clock was reset on every log line)
-        if (timeGps > 1700000000 && tdiff > 2 && forkClockDue(2)) // SM0TGY 2.35: once per 24 h
-        {
-            nowTime = timeGps;
-            setTime(nowTime);
-            time_t rtc = nowTime - (time_t)(tzOffsetNow() * (float)SECS_PER_HOUR);
-            timeval tv = {rtc, 0};
-            timezone tz = {(int)(tzOffsetNow() * (float)SECS_PER_HOUR), 0};
-            forkClockNote(tv.tv_sec, 2); // SM0TGY 2.33: clock diagnostics
-            forkClockDone(2);
-            settimeofday(&tv, &tz);
-        }
     }
     else
     {
@@ -1466,20 +1340,8 @@ void logDigi(double lat, double lon, double speed, double course)
 
     if (gps.time.isValid())
     {
-        time_t timeGps = getGpsTime(); // Local gps time
+        forkClockFromGps(3); // SM0TGY 2.50
         time(&nowTime);
-        int tdiff = abs((long)((timeGps - (time_t)(tzOffsetNow() * SECS_PER_HOUR)) - nowTime)); // SM0TGY 2.25: timeGps is local, nowTime UTC (was always ~1 h apart, so the clock was reset on every log line)
-        if (timeGps > 1700000000 && tdiff > 2 && forkClockDue(3)) // SM0TGY 2.35: once per 24 h
-        {
-            nowTime = timeGps;
-            setTime(nowTime);
-            time_t rtc = nowTime - (time_t)(tzOffsetNow() * (float)SECS_PER_HOUR);
-            timeval tv = {rtc, 0};
-            timezone tz = {(int)(tzOffsetNow() * (float)SECS_PER_HOUR), 0};
-            forkClockNote(tv.tv_sec, 3); // SM0TGY 2.33: clock diagnostics
-            forkClockDone(3);
-            settimeofday(&tv, &tz);
-        }
     }
     else
     {
@@ -1600,20 +1462,8 @@ void logWeather(double lat, double lon, double speed, double course)
 
     if (gps.time.isValid())
     {
-        time_t timeGps = getGpsTime(); // Local gps time
+        forkClockFromGps(4); // SM0TGY 2.50
         time(&nowTime);
-        int tdiff = abs((long)((timeGps - (time_t)(tzOffsetNow() * SECS_PER_HOUR)) - nowTime)); // SM0TGY 2.25: timeGps is local, nowTime UTC (was always ~1 h apart, so the clock was reset on every log line)
-        if (timeGps > 1700000000 && tdiff > 2 && forkClockDue(4)) // SM0TGY 2.35: once per 24 h
-        {
-            nowTime = timeGps;
-            setTime(nowTime);
-            time_t rtc = nowTime - (time_t)(tzOffsetNow() * (float)SECS_PER_HOUR);
-            timeval tv = {rtc, 0};
-            timezone tz = {(int)(tzOffsetNow() * (float)SECS_PER_HOUR), 0};
-            forkClockNote(tv.tv_sec, 4); // SM0TGY 2.33: clock diagnostics
-            forkClockDone(4);
-            settimeofday(&tv, &tz);
-        }
     }
     else
     {
@@ -6828,25 +6678,7 @@ void taskGPS(void *pvParameters)
                                 prevMs = ms;
                             }
                         }
-                        time_t nowTime;
-                        time_t timeGps = getGpsTime(); // Local gps time
-                        time(&nowTime);              // system clock is UTC
-                        int tdiff = abs((long)((timeGps - (time_t)(tzOffsetNow() * SECS_PER_HOUR)) - nowTime));
-                        if (timeGps > 1700000000 && tdiff > 2 && forkClockDue(5)) // SM0TGY 2.35: once per 24 h
-                        {
-                            setTime(timeGps);
-                            time_t rtc = timeGps - (time_t)(tzOffsetNow() * SECS_PER_HOUR);
-                            timeval tv = {rtc, 0};
-                            timezone tz = {static_cast<int>(tzOffsetNow() * SECS_PER_HOUR), 0};
-                            forkClockNote(tv.tv_sec, 5); // SM0TGY 2.33: clock diagnostics
-            forkClockDone(5);
-                            settimeofday(&tv, &tz);
-                            log_d("\nSET GPS Timestamp = %u Year=%d\n", timeGps, year());
-                            // firstGpsTime = false;
-                            firstGpsTime = false;
-                            if (startTime == 0)
-                                startTime = timeGps;
-                        }
+                        forkClockFromGps(CLK_GPS_SYNC); // SM0TGY 2.50
                         // else
                         // {
                         //     startTime = 0;

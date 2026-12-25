@@ -7,6 +7,7 @@
  Support IS: host:aprs.nakhonthai.net port:14580 or aprs.hs5tqa.ampr.org:14580
  Support IS monitor: http://aprs.nakhonthai.net:14501 or http://aprs.hs5tqa.ampr.org:14501
 */
+#include "forktime.h" // SM0TGY 2.50
 #include <Arduino.h>
 #include "webservice.h"
 #include "base64.hpp"
@@ -970,7 +971,7 @@ size_t forkDiagJson(char *b, size_t cap, const char *evt)
 					 "{\"t\":\"%04d-%02d-%02dT%02d:%02d:%02dZ\",\"evt\":\"%s\",\"ver\":\"" FORK_VERSION "\",\"up\":%lu,\"reset\":\"%s\",\"crashrow\":%u,"
 					 "\"heap\":%u,\"heapmin\":%u,\"blk\":%u,\"psram\":%u,\"lowup\":%lu,\"lowctx\":\"%s\",\"stalled\":%lu,"
 					 "\"wifi\":{\"sta\":%d,\"rssi\":%d,\"ap\":%d},\"bt\":%d,\"rx\":%lu,\"tx\":%lu,\"crcok\":%lu,\"crcbad\":%lu,"
-					 "\"clk\":{\"n\":%lu,\"src\":%u,\"d\":%ld}",
+					 "\"clk\":{\"n\":%lu,\"src\":%u,\"d\":%ld,\"hist\":",
 					 u.tm_year + 1900, u.tm_mon + 1, u.tm_mday, u.tm_hour, u.tm_min, u.tm_sec, evt, (unsigned long)(millis() / 1000),
 					 diagLastWasLowHeap ? "low heap guard" : diagResetName(diagResetReason), (unsigned)diagCrashCount,
 					 (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap(), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
@@ -980,6 +981,11 @@ size_t forkDiagJson(char *b, size_t cap, const char *evt)
 					 (unsigned long)clkSetCount, (unsigned)clkSetLastSrc, (long)clkSetLastDelta);
 	if (n < 0 || (size_t)n >= cap)
 		return 0;
+	if ((size_t)n + 2 < cap)
+	{
+		n += forkClockHistJson(b + n, cap - n - 1);
+		n += snprintf(b + n, cap - n, "}");
+	}
 	{
 		ForkNetNow k;
 		forkNetNow(k);
@@ -1130,7 +1136,7 @@ void handle_diag(AsyncWebServerRequest *request)
 		extern volatile int32_t clkSetLastDelta, clkSetMaxDelta;
 		extern volatile uint8_t clkSetLastSrc;
 		extern TinyGPSPlus gps;
-		static const char *srcName[] = {"-", "tracker log", "IGate log", "digi log", "WX log", "GPS sync", "NTP"};
+		static const char *srcName[] = {"-", "tracker log", "IGate log", "digi log", "WX log", "GPS sync", "NTP", "manual"};
 		char row[260];
 		time_t nowT = time(NULL);
 		struct tm u;
@@ -1143,7 +1149,7 @@ void handle_diag(AsyncWebServerRequest *request)
 		strlcat(html, row, cap);
 		if (clkSetCount)
 			snprintf(row, sizeof(row), "<tr><td>Clock set</td><td>%lu times; last by %s at uptime %lu s, by %+ld s; largest change %+ld s (once per 24 h; NTP first if Wi-Fi)</td></tr>\n",
-					 (unsigned long)clkSetCount, srcName[clkSetLastSrc < 7 ? clkSetLastSrc : 0], (unsigned long)clkSetLastUp, (long)clkSetLastDelta, (long)clkSetMaxDelta);
+					 (unsigned long)clkSetCount, srcName[clkSetLastSrc < 8 ? clkSetLastSrc : 0], (unsigned long)clkSetLastUp, (long)clkSetLastDelta, (long)clkSetMaxDelta);
 		else
 			snprintf(row, sizeof(row), "<tr><td>Clock set</td><td>not since start</td></tr>\n");
 		strlcat(html, row, cap);
@@ -6143,10 +6149,7 @@ void handle_system(AsyncWebServerRequest *request)
 
 					// tmstruct.tm_year) + 1900, (tmstruct.tm_mon) + 1, tmstruct.tm_mday, tmstruct.tm_hour, tmstruct.tm_min, tmstruct.tm_sec
 
-					time_t rtc = timeStamp - (time_t)(tzOffsetNow() * 3600);
-					timeval tv = {rtc, 0};
-					timezone tz = {(0) + DST_MN, 0};
-					settimeofday(&tv, &tz);
+					forkClockManual(forkUtcFromLocal(timeStamp, tzOffsetNow())); // SM0TGY 2.50
 
 					// Serial.println("Update TIME " + request->arg(i));
 					// Serial.print("Set New Time at ");
