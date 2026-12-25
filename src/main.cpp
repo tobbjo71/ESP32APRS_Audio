@@ -9201,6 +9201,7 @@ void taskNetwork(void *pvParameters)
                     {
                         forkClockNoteDelta((int32_t)(time(NULL) - ntpBefore - (time_t)((millis() - ntpM0) / 1000)), 6);
                         forkClockDone(6);
+                        NTP_Timeout = millis() + 86400000; // count from the sync, or the next one is 48 h away
                     }
                     else
                     {
