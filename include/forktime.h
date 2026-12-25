@@ -1,6 +1,7 @@
 // SM0TGY 2.50: all clock handling in one place. The system clock and TimeLib run in UTC.
 // Rule: never add or subtract a float to/from time_t. A float holds 24 bits, so an epoch time
-// (about 1.8e9) is rounded to steps of 128 s: that set the clock up to 64 s wrong in 1.0-2.49.
+// (about 1.8e9) is rounded to steps of 128 s, once when converted and once after the sum: at UTC+1
+// that set the clock 80 s slow to 48 s fast in 1.0-2.49.
 #pragma once
 #include <stdint.h>
 #include <stddef.h>
