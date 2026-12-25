@@ -986,6 +986,7 @@ String deg2lon(double deg)
 // SM0TGY 2.37: NMEA output for chart plotters (src/nmea_out.cpp)
 void nmeaOutBegin();
 void forkLogBegin();
+void forkLogPacket(bool tx, const char *tnc2, size_t len, int mV); // SM0TGY 2.51: one log line per RF packet
 void nmeaOutGps(const char *line, size_t len);
 
 uint32_t gpsBackCount = 0; // SM0TGY 2.47
@@ -3124,6 +3125,7 @@ bool pkgTxSend()
                         }
                     }
                     status.txCount++;
+                    forkLogPacket(true, txQueue[i].Info, txQueue[i].length, 0); // SM0TGY 2.51
                     log_d("TX->RF[%i]: %s\n", txQueue[i].length, txQueue[i].Info);
                     APRS_setPreamble(config.preamble * 100); // Send packet to RF
                     {
@@ -7738,6 +7740,7 @@ void taskAPRS(void *pvParameters)
                     // handle_ws(tnc2, incomingPacket.mVrms);
                     //   ESP_BT.println(tnc2);
                     status.rxCount++;
+                    forkLogPacket(false, tnc2.c_str(), tnc2.length(), incomingPacket.mVrms); // SM0TGY 2.51
                     tnc2.clear();
                 }else
                 {

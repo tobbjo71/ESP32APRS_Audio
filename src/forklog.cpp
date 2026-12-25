@@ -46,6 +46,9 @@ const char *forkLogStatus() { return upResult; }
 time_t forkLogLastOk() { return upLastOk; }
 size_t forkLogPending() { return pendLen; }
 
+// Writes line[0..n) to the flash file and the upload buffer. Caller holds lineMx.
+static void flogWriteLine(size_t n);
+
 static void flogAppend(const char *evt)
 {
 	if (!line || !lineMx || !xSemaphoreTake(lineMx, 2000 / portTICK_PERIOD_MS))
@@ -56,6 +59,97 @@ static void flogAppend(const char *evt)
 		xSemaphoreGive(lineMx);
 		return;
 	}
+	flogWriteLine(n);
+	xSemaphoreGive(lineMx);
+}
+
+/*
+ SM0TGY 2.51: one log line per packet sent on RF ("tx") and per packet heard on RF ("rx"),
+ so that a missing echo can be told from a missing beacon (2026-12-24/25: the rx counter went
+ from 2 to 1 per 10 min while Direwolf heard every beacon). The radio task only copies the TNC2
+ header (source>dest,path) into a small PSRAM ring; the log task writes the lines, so the radio
+ task never waits for flash. A full ring drops the event and counts it ("lost" in the next line).
+*/
+#define FEV_N 32
+#define FEV_HDR 96
+struct FEv
+{
+	time_t t;
+	uint32_t up;
+	int16_t mv;
+	char tx;
+	char hdr[FEV_HDR];
+};
+static FEv *fev = NULL;
+static volatile uint8_t fevHead = 0, fevTail = 0; // head: next to write, tail: next to read
+static volatile uint32_t fevLost = 0;
+static portMUX_TYPE fevMux = portMUX_INITIALIZER_UNLOCKED;
+
+void forkLogPacket(bool tx, const char *tnc2, size_t len, int mV)
+{
+	if (!fev || !tnc2)
+		return;
+	time_t t = time(NULL);
+	uint32_t up = millis() / 1000;
+	portENTER_CRITICAL(&fevMux);
+	uint8_t h = fevHead, nx = (uint8_t)((h + 1) % FEV_N);
+	if (nx == fevTail)
+	{
+		fevLost++;
+		portEXIT_CRITICAL(&fevMux);
+		return;
+	}
+	FEv *e = &fev[h];
+	e->t = t;
+	e->up = up;
+	e->mv = (int16_t)(mV < -32768 ? -32768 : (mV > 32767 ? 32767 : mV));
+	e->tx = tx ? 1 : 0;
+	size_t k = 0;
+	for (; k < len && k < FEV_HDR - 1 && tnc2[k] && tnc2[k] != ':'; k++)
+	{
+		char c = tnc2[k];
+		e->hdr[k] = (c >= 0x21 && c <= 0x7e && c != '"' && c != '\\') ? c : '?';
+	}
+	e->hdr[k] = 0;
+	fevHead = nx;
+	portEXIT_CRITICAL(&fevMux);
+}
+
+static void flogDrainPackets()
+{
+	if (!fev || !line || !lineMx)
+		return;
+	while (fevTail != fevHead)
+	{
+		FEv e;
+		portENTER_CRITICAL(&fevMux);
+		e = fev[fevTail];
+		fevTail = (uint8_t)((fevTail + 1) % FEV_N);
+		uint32_t lost = fevLost;
+		fevLost = 0;
+		portEXIT_CRITICAL(&fevMux);
+		if (!xSemaphoreTake(lineMx, 2000 / portTICK_PERIOD_MS))
+			return;
+		struct tm u;
+		gmtime_r(&e.t, &u);
+		int n = snprintf(line, FLOG_LINECAP, "{\"t\":\"%04d-%02d-%02dT%02d:%02d:%02dZ\",\"evt\":\"%s\",\"ver\":\"" FORK_VERSION "\",\"up\":%lu,\"pkt\":\"%s\"",
+						 u.tm_year + 1900, u.tm_mon + 1, u.tm_mday, u.tm_hour, u.tm_min, u.tm_sec, e.tx ? "tx" : "rx", (unsigned long)e.up, e.hdr);
+		if (!e.tx && n > 0 && n < FLOG_LINECAP)
+			n += snprintf(line + n, FLOG_LINECAP - n, ",\"mv\":%d", (int)e.mv);
+		if (lost && n > 0 && n < FLOG_LINECAP)
+			n += snprintf(line + n, FLOG_LINECAP - n, ",\"lost\":%lu", (unsigned long)lost);
+		if (n > 0 && n < FLOG_LINECAP - 2)
+		{
+			line[n++] = '}';
+			line[n++] = '\n';
+			flogWriteLine((size_t)n);
+		}
+		xSemaphoreGive(lineMx);
+	}
+}
+
+static void flogWriteLine(size_t n)
+{
 	File f = LITTLEFS.open(FLOG_FILE, FILE_APPEND);
 	if (f)
 	{
@@ -82,7 +176,6 @@ static void flogAppend(const char *evt)
 		pendLen += n;
 		xSemaphoreGive(pendMx);
 	}
-	xSemaphoreGive(lineMx);
 }
 
 #ifdef FORK_OTA_GITHUB
@@ -146,6 +239,7 @@ static void flogTask(void *)
 	for (;;)
 	{
 		vTaskDelay(5000 / portTICK_PERIOD_MS);
+		flogDrainPackets();
 		if (millis() - lastSnap >= FLOG_SNAP_MS)
 		{
 			lastSnap = millis();
@@ -201,5 +295,6 @@ void forkLogBegin()
 	lineMx = xSemaphoreCreateMutex();
 	pend = (char *)heap_caps_malloc(FLOG_PENDCAP, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 	line = (char *)heap_caps_malloc(FLOG_LINECAP, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+	fev = (FEv *)heap_caps_malloc(FEV_N * sizeof(FEv), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 	xTaskCreatePinnedToCore(flogTask, "taskLog", 4096, NULL, 1, NULL, 0);
 }
