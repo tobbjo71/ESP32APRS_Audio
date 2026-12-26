@@ -6713,10 +6713,9 @@ void handle_system(AsyncWebServerRequest *request)
 
 		// Building form with snprintf to avoid string concatenation
 		char temp_buffer[300];
-		snprintf(temp_buffer, sizeof(temp_buffer), "<td style=\"text-align: left;\"><form accept-charset=\"UTF-8\" action=\"#\" enctype='multipart/form-data' id=\"formHostName\" method=\"post\"><input name=\"SetHostName\" type=\"text\" value=\"%s\" />\n", config.host_name);
+		// SM0TGY 2.51: device name is derived from the callsign, see forkApplyStationCall()
+		snprintf(temp_buffer, sizeof(temp_buffer), "<td style=\"text-align: left;\"><b>%s</b> &middot; <span class=\"muted\">from the callsign on the Tracker page</span></td>\n", config.host_name);
 		strcat(html, temp_buffer);
-		strcat(html, "<button type='submit' id='updateHostName'  name=\"updateHostName\"> Apply </button>\n");
-		strcat(html, "<input type=\"hidden\" name=\"updateHostName\"/></form>\n</td>\n");
 		strcat(html, "</tr>\n");
 		strcat(html, "<tr>");
 		// html += "<form accept-charset=\"UTF-8\" action=\"#\" enctype='multipart/form-data' id=\"formTime\" method=\"post\">\n";
@@ -11503,7 +11502,7 @@ void handle_wireless(AsyncWebServerRequest *request)
 			char *temp_ssid = allocateStringMemory(512);
 			if (temp_ssid)
 			{
-				snprintf(temp_ssid, 512, "<td style=\"text-align: left;\"><input size=\"32\" maxlength=\"32\" class=\"form-control\" id=\"wifi_ssidAP\" name=\"wifi_ssidAP\" type=\"text\" value=\"%s\" /></td>\n", config.wifi_ap_ssid);
+				snprintf(temp_ssid, 512, "<td style=\"text-align: left;\"><b>%s</b> &middot; <span class=\"muted\">from the callsign on the Tracker page</span></td>\n", config.wifi_ap_ssid); // SM0TGY 2.51
 				strcat(html, temp_ssid);
 				free(temp_ssid);
 			}
@@ -11618,7 +11617,7 @@ void handle_wireless(AsyncWebServerRequest *request)
 		strcat(html, "</tr>\n");
 		strcat(html, "<tr>\n");
 		strcat(html, "<td align=\"right\"><b>NAME:</b></td>\n");
-		snprintf(tempHtml, sizeof(tempHtml), "<td style=\"text-align: left;\"><input maxlength=\"20\" id=\"bt_name\" name=\"bt_name\" type=\"text\" value=\"%s\" /></td>\n", config.bt_name);
+		snprintf(tempHtml, sizeof(tempHtml), "<td style=\"text-align: left;\"><b>%s</b> &middot; <span class=\"muted\">from the callsign on the Tracker page</span></td>\n", config.bt_name); // SM0TGY 2.51
 		strcat(html, tempHtml);
 		strcat(html, "</tr>\n");
 		strcat(html, "<tr>\n");

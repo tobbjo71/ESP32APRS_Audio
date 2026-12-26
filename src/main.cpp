@@ -5510,6 +5510,18 @@ void forkApplyStationCall()
         snprintf(config.msg_mycall, sizeof(config.msg_mycall), "%s-%u", config.trk_mycall, (unsigned)s);
     else
         strlcpy(config.msg_mycall, config.trk_mycall, sizeof(config.msg_mycall));
+    // SM0TGY 2.51: one device name, "APRSTracker" + callsign + SSID without hyphen
+    // (e.g. APRSTrackerSM0TGY3), used as host name, WiFi AP SSID and Bluetooth name.
+    // At most 11 + 6 + 2 = 19 characters, fits bt_name[20]; letters and digits only,
+    // so it is also a valid host name. Takes effect at the next start.
+    char dn[sizeof(config.host_name)];
+    if (s > 0)
+        snprintf(dn, sizeof(dn), "APRSTracker%s%u", config.trk_mycall, (unsigned)s);
+    else
+        snprintf(dn, sizeof(dn), "APRSTracker%s", config.trk_mycall);
+    strlcpy(config.host_name, dn, sizeof(config.host_name));
+    strlcpy(config.wifi_ap_ssid, dn, sizeof(config.wifi_ap_ssid));
+    strlcpy(config.bt_name, dn, sizeof(config.bt_name));
 }
 
 int packet2Raw(String &tnc2, AX25Msg &Packet)
